@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YEXIO — Accueil</title><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="agent-screen" class="agent-screen">
+  <div class="agent-box">
+    <div class="mark">Y</div><p class="eyebrow">BIENVENUE DANS</p><h1>YEXIO</h1>
+    <p>Choisis ton agent pour entrer dans ton univers.</p>
+    <div class="agent-list">
+      <button class="agent" data-agent="Nova"><span>✦</span><b>Nova</b><small>Découvertes</small></button>
+      <button class="agent" data-agent="Shadow"><span>◈</span><b>Shadow</b><small>Exploration</small></button>
+      <button class="agent" data-agent="Pixel"><span>⌘</span><b>Pixel</b><small>Créativité</small></button>
+    </div>
+  </div>
+</div>
+<header class="topbar">
+  <a class="brand" href="index.html"><span class="brand-mark">Y</span> YEXIO</a>
+  <nav><a class="active" href="index.html">Accueil</a><a href="populaires.html">Populaires</a><a href="nouveautes.html">Nouveautés</a><a href="outfits.html">Outfits</a><a href="convertisseur.html">Convertisseur</a><a href="admin.html">Ajouter</a></nav>
+  <span class="agent-label" id="agent-label">Agent : —</span>
+</header>
+<main class="wrap">
+  <section class="hero">
+    <div><p class="eyebrow">TON UNIVERS COMMENCE ICI</p><h1>Explore. Découvre.<br><em>Partage.</em></h1><p class="muted">Bienvenue sur YEXIO, ton catalogue de découvertes.</p>
+    <div class="search"><span>⌕</span><input id="search" placeholder="Rechercher un article..." aria-label="Rechercher un article"></div></div>
+    <div class="hero-symbol"><div class="orbit"></div><strong>Y</strong><i>✦</i></div>
+  </section>
+  <section class="section"><div class="section-head"><div><p class="eyebrow">À DÉCOUVRIR</p><h2>Les populaires</h2></div><a href="populaires.html" class="more">Tout voir →</a></div><div id="popular-list" class="cards"></div></section>
+  <section class="section"><div class="section-head"><div><p class="eyebrow">FRAÎCHEMENT AJOUTÉ</p><h2>Nouveautés <span class="tag">NEX</span></h2></div><a href="nouveautes.html" class="more">Tout voir →</a></div><div id="new-list" class="cards"></div></section>
+  <section class="section"><div class="section-head"><div><p class="eyebrow">INSPIRATION</p><h2>Outfits</h2></div><a href="outfits.html" class="more">Voir la galerie →</a></div><div class="outfit-teaser"><div class="outfit-icon">✧</div><div><h3>Compose ton univers</h3><p class="muted">Retrouve les idées de tenues dans la galerie Outfits.</p></div><a class="btn" href="outfits.html">Explorer</a></div></section>
+</main><footer>YEXIO <span>•</span> Ton univers, tes découvertes.</footer>
+<script src="app.js"></script><script>Yexio.home();</script>
+</body></html>
