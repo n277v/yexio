@@ -1,5 +1,39 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ajouter — YEXIO</title><link rel="stylesheet" href="style.css"></head><body>
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Ajouter — YEXIO</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .qc-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+    .qc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:14px 0}
+    .qc-grid img{width:100%;height:150px;object-fit:cover;border-radius:10px;background:#222}
+    .qc-status{margin:10px 0}
+    .price-field{max-width:220px}
+  </style>
+</head>
+<body>
 <header class="topbar"><a class="brand" href="index.html"><span class="brand-mark">Y</span> YEXIO</a><nav><a href="index.html">Accueil</a><a href="populaires.html">Populaires</a><a href="nouveautes.html">Nouveautés</a><a href="outfits.html">Outfits</a><a href="convertisseur.html">Convertisseur</a><a class="active" href="admin.html">Ajouter</a></nav></header>
-<main class="wrap page narrow"><p class="eyebrow">ESPACE ADMINISTRATION — DÉMO</p><h1>Ajouter un article</h1><p class="muted">Remplis les champs puis clique sur Ajouter. L'article apparaîtra dans le catalogue sur cet appareil.</p>
-<form id="article-form" class="panel"><label>Titre<input name="title" required placeholder="Ex. Ma découverte"></label><label>Catégorie<select name="category"><option value="article">Article</option><option value="outfit">Outfit</option></select></label><label>Description<textarea name="description" rows="3" placeholder="Une courte description..."></textarea></label><label>Lien (facultatif)<input name="url" type="url" placeholder="https://..."></label><label>Image (URL facultative)<input name="image" type="url" placeholder="https://..."></label><button class="btn" type="submit">＋ Ajouter l'article</button><p id="form-message" class="success" aria-live="polite"></p></form>
-<p class="note">Important : cette version de démonstration enregistre les articles dans le navigateur. Pour que toi seul puisses administrer le site et que tout le monde voie les mêmes articles, il faudra ajouter une connexion sécurisée et une base de données.</p></main><footer>YEXIO</footer><script src="app.js"></script><script>Yexio.admin();</script></body></html>
+<main class="wrap page narrow">
+  <p class="eyebrow">ESPACE ADMINISTRATION</p>
+  <h1>Ajouter un article</h1>
+  <p class="muted">Colle un lien Weidian, récupère les photos disponibles, puis complète ton article.</p>
+  <form id="article-form" class="panel">
+    <label>Lien Weidian<input name="url" id="product-url" type="url" required placeholder="https://weidian.com/item.html?..."></label>
+    <div class="qc-actions"><button class="btn secondary" type="button" id="get-qc">Récupérer les QC</button></div>
+    <p id="qc-status" class="qc-status" aria-live="polite"></p>
+    <div id="qc-photos" class="qc-grid"></div>
+    <label>Titre / nom<input name="title" required placeholder="Nom du produit"></label>
+    <label class="price-field">Prix<input name="price" type="text" placeholder="Ex. 25 €"></label>
+    <label>Catégorie<select name="category"><option value="article">Article</option><option value="outfit">Outfit</option></select></label>
+    <label>Description<textarea name="description" rows="3" placeholder="Une courte description..."></textarea></label>
+    <label>Image (URL facultative)<input name="image" id="article-image" type="url" placeholder="Choisis une photo QC ci-dessus ou colle une URL"></label>
+    <button class="btn" type="submit">＋ Ajouter l'article</button>
+    <p id="form-message" class="success" aria-live="polite"></p>
+  </form>
+  <p class="note">Les articles restent enregistrés dans le navigateur de cet appareil dans cette version de démonstration. Les photos QC disponibles dépendent des données présentes chez RepsAPI.</p>
+</main>
+<footer>YEXIO</footer>
+<script src="app.js"></script><script>Yexio.admin();</script>
+</body></html>
