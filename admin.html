@@ -58,15 +58,23 @@
         </select>
       </label>
 
-      <label>Prix
+      <label>Prix en euros
         <input name="price" placeholder="Ex. 25 €">
       </label>
+
+      <label>Poids en grammes
+        <input name="weight" type="number" min="0" step="1" placeholder="Ex. 750">
+      </label>
+
+      <input type="hidden" name="weight_source" value="manual">
 
       <label>Lien Weidian du produit
         <input name="product_url" type="url" placeholder="https://weidian.com/item.html?itemID=..." required>
       </label>
 
-      <button class="btn btn-secondary" id="fetch-qc" type="button">Récupérer les photos QC</button>
+      <button class="btn btn-secondary" id="fetch-qc" type="button">
+        Récupérer photos QC, prix et poids
+      </button>
       <p id="qc-result" aria-live="polite"></p>
 
       <label>URL de la photo principale
@@ -95,7 +103,13 @@
           <input id="new-agent-template" placeholder="https://boonbuy.com/product/weidian/{id}">
         </label>
 
-        <p class="muted">Remplace uniquement l'adresse de l'exemple par le modèle de ton agent. Garde bien {id} à l'endroit où doit apparaître le numéro Weidian.</p>
+        <label>Lien du coupon de réduction
+          <input id="new-agent-coupon" type="url" placeholder="https://...">
+        </label>
+
+        <p class="muted">
+          Garde bien {id} dans le modèle de conversion. Le lien du coupon est facultatif.
+        </p>
 
         <button id="add-agent" class="btn" type="button">Ajouter l'agent</button>
         <ul id="agent-list"></ul>
