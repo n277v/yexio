@@ -493,36 +493,44 @@ const Yexio = (() => {
     return [...urls].slice(0, 30);
   }
 
-  async function admin() {
-    await initCurrency();
+async function admin() {
+  await initCurrency();
 
-    const login = document.getElementById("login-form");
-    const editor = document.getElementById("admin-editor");
-    const msg = document.getElementById("admin-message");
-    const say = t => { if (msg) msg.textContent = t; };
+  const login = document.getElementById("login-form");
+  const editor = document.getElementById("admin-editor");
+  const msg = document.getElementById("admin-message");
+  const say = t => {
+    if (msg) msg.textContent = t;
+  };
 
-    async function show() {
-      await api("/api/admin/check");
-      if (login) login.hidden = true;
-      editor.hidden = false;
-      await loadAgents();
-      await loadProducts();
-      await loadReviews();
-    }
+  async function show() {
+    await api("/api/admin/check");
+    if (login) login.hidden = true;
+    editor.hidden = false;
+    await loadAgents();
+    await loadProducts();
+    await loadReviews();
+  }
 
-    async function loadAgents() {
-      const agents = await getAgents();
-      const list = document.getElementById("agent-list");
-      if (!list) return;
+  async function loadAgents() {
+    const agents = await getAgents();
+    const list = document.getElementById("agent-list");
+    if (!list) return;
 
-      list.innerHTML = agents.map(a => `
-        <li>
-          <b>${esc(a.name)}</b>
-          <small>${esc(a.url_template)}</small>
-          ${a.coupon_url ? <small><a href="${esc(a.coupon_url)}" target="_blank" rel="noopener noreferrer">Lien du coupon</a></small> : '<small>Aucun coupon renseigné</small>'}
-          <button type="button" data-edit-agent="${a.id}">Modifier</button>
-          <button type="button" data-delete-agent="${a.id}">Supprimer</button>
-        </li>`).join("") || "<li>Aucun agent ajouté.</li>";
+    list.innerHTML = agents.map(a => `
+      <li>
+        <b>${esc(a.name)}</b>
+        <small>${esc(a.url_template)}</small>
+        ${
+          a.coupon_url
+            ? `<small><a href="${esc(a.coupon_url)}" target="_blank" rel="noopener noreferrer">Lien du coupon</a></small>`
+            : '<small>Aucun coupon renseigné</small>'
+        }
+        <button type="button" data-edit-agent="${a.id}">Modifier</button>
+        <button type="button" data-delete-agent="${a.id}">Supprimer</button>
+      </li>
+    `).join("") || "<li>Aucun agent ajouté.</li>";
+  }
 
       list.querySelectorAll("[data-edit-agent]").forEach(b => {
         b.onclick = () => {
