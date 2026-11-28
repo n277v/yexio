@@ -665,7 +665,6 @@ function getOutfits(_req, res) {
       "SELECT id, image, created_at FROM outfits ORDER BY created_at DESC, id DESC"
     ).all();
 
-    // Toujours renvoyer un tableau, même si aucun Outfit n'existe.
     return res.json(Array.isArray(outfits) ? outfits : []);
   } catch (error) {
     console.error("Erreur lecture Outfits :", error);
@@ -675,14 +674,10 @@ function getOutfits(_req, res) {
   }
 }
 
-// Route publique pour afficher les photos sur le site.
 app.get("/api/outfits", getOutfits);
-
-// Alias pour compatibilité avec l'interface d'administration.
 app.get("/api/admin/outfits", adminOnly, getOutfits);
 
 function addOutfit(req, res) {
-  // Accepte le champ image ou photos envoyé par le formulaire.
   const file = Array.isArray(req.files) ? req.files[0] : null;
 
   if (!file) {
@@ -704,7 +699,6 @@ function addOutfit(req, res) {
       image: imageUrl
     });
   } catch (error) {
-    // Si l'enregistrement échoue, on retire le fichier envoyé.
     fs.unlink(file.path, () => {});
     console.error("Erreur ajout Outfit :", error);
 
@@ -714,7 +708,6 @@ function addOutfit(req, res) {
   }
 }
 
-// Un seul fichier est accepté par requête.
 const outfitUpload = upload.any();
 
 app.post("/api/outfits", adminOnly, outfitUpload, addOutfit);
@@ -741,7 +734,6 @@ function deleteOutfit(req, res) {
 
   db.prepare("DELETE FROM outfits WHERE id=?").run(id);
 
-  // Supprime uniquement les fichiers appartenant au dossier uploads.
   const filename = path.basename(outfit.image || "");
   const filePath = path.join(uploadDir, filename);
 
@@ -830,6 +822,57 @@ app.patch("/api/admin/reviews/:id", adminOnly, (req, res) => {
 });
 
 // IMPORT WEIDIAN / REPSAPI
+
+// Taux CNY -> EUR mis en cache pendant une heure.
+// Si le service de taux est indisponible, CNY_EUR_RATE peut être
+// défini dans les variables d'environnement Render.
+let cachedCnyEurRate = null;
+let cachedCnyEurRateAt = 0;
+
+async function getCnyToEurRate() {
+  const now = Date.now();
+
+  if (
+    cachedCnyEurRate &&
+    now - cachedCnyEurRateAt < 60 * 60 * 1000
+  ) {
+    return cachedCnyEurRate;
+  }
+
+  try {
+    const response = await fetch(
+      "https://api.frankfurter.app/latest?from=CNY&to=EUR",
+      { signal: AbortSignal.timeout(10000) }
+    );
+
+    if (!response.ok) {
+      throw new Error("Service de taux indisponible.");
+    }
+
+    const data = await response.json();
+    const rate = Number(data?.rates?.EUR);
+
+    if (!Number.isFinite(rate) || rate <= 0) {
+      throw new Error("Taux CNY/EUR invalide.");
+    }
+
+    cachedCnyEurRate = rate;
+    cachedCnyEurRateAt = now;
+
+    return rate;
+  } catch (error) {
+    const fallbackRate = Number(process.env.CNY_EUR_RATE);
+
+    if (Number.isFinite(fallbackRate) && fallbackRate > 0) {
+      return fallbackRate;
+    }
+
+    throw new Error(
+      "Impossible d'obtenir le taux CNY/EUR. Réessaie plus tard ou configure CNY_EUR_RATE."
+    );
+  }
+}
+
 app.get("/api/qc", adminOnly, async (req, res) => {
   const url = String(req.query.url || "");
 
@@ -881,9 +924,10 @@ app.get("/api/lookup", adminOnly, async (req, res) => {
   }
 
   try {
+    // On demande maintenant le prix d'origine en yuan chinois.
     const response = await fetch(
       "https://repsapi.pl/v1/lookup?url=" +
-        encodeURIComponent(url) + "&currency=EUR",
+        encodeURIComponent(url) + "&currency=CNY",
       {
         headers: {
           Authorization: "Bearer " + process.env.REPSAPI_KEY
@@ -917,7 +961,8 @@ app.get("/api/lookup", adminOnly, async (req, res) => {
     const priceHigh = Number(data?.price?.high);
     const localPrice = Number(data?.price_local);
 
-    const price = Number.isFinite(localPrice) && localPrice > 0
+    // Prix reçu de RepsAPI en CNY.
+    const priceCny = Number.isFinite(localPrice) && localPrice > 0
       ? localPrice
       : Number.isFinite(priceLow) && priceLow > 0
         ? priceLow
@@ -925,16 +970,39 @@ app.get("/api/lookup", adminOnly, async (req, res) => {
           ? priceHigh
           : null;
 
+    let priceEur = null;
+    let exchangeRate = null;
+
+    if (priceCny !== null) {
+      exchangeRate = await getCnyToEurRate();
+      priceEur = Math.round(priceCny * exchangeRate * 100) / 100;
+    }
+
     res.json({
       success: true,
-      price,
+
+      // Compatibilité avec l'app.js : "price" est maintenant en euros.
+      price: priceEur,
+      price_eur: priceEur,
+      price_cny: priceCny,
+
+      price_currency: "EUR",
+      original_currency: "CNY",
+
+      exchange_rate: exchangeRate,
+      exchange_rate_source: exchangeRate === null ? "" : "Frankfurter",
+
       weight_g: weight,
       weight_source: weightSource,
+
       raw: data
     });
-  } catch {
+  } catch (error) {
+    console.error("Erreur conversion prix :", error);
+
     res.status(502).json({
-      error: "Impossible de contacter RepsAPI."
+      error: error.message ||
+        "Impossible de récupérer le prix ou le taux de conversion CNY/EUR."
     });
   }
 });
