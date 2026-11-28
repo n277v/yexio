@@ -635,7 +635,216 @@ async function admin() {
         };
       });
     }
+// IMPORT D'UNE FICHE PRODUIT CHINAGRAILS
+function isChinaGrailsUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" &&
+      /(^|\.)chinagrails\.com$/i.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
 
+function decodeHtml(value) {
+  return String(value || "")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&#(\d+);/g, (_, code) => {
+      const number = Number(code);
+      return number > 0 && number <= 0x10FFFF
+        ? String.fromCodePoint(number)
+        : "";
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => {
+      const number = parseInt(code, 16);
+      return number > 0 && number <= 0x10FFFF
+        ? String.fromCodePoint(number)
+        : "";
+    });
+}
+
+function extractChinaGrailsMeta(html, key) {
+  const tags = html.match(/<meta\b[^>]*>/gi) || [];
+
+  for (const tag of tags) {
+    const property = tag.match(
+      /\b(?:property|name)\s*=\s*["']([^"']+)["']/i
+    );
+
+    if (!property || property[1].toLowerCase() !== key.toLowerCase()) {
+      continue;
+    }
+
+    const content = tag.match(/\bcontent\s*=\s*["']([^"']*)["']/i);
+
+    if (content) return decodeHtml(content[1]).trim();
+  }
+
+  return "";
+}
+
+function extractChinaGrailsImages(html, pageUrl) {
+  const images = new Set();
+
+  const addImage = value => {
+    if (!value) return;
+
+    try {
+      const url = new URL(decodeHtml(value), pageUrl);
+
+      if (
+        url.protocol === "https:" &&
+        !/\.svg(\?|$)/i.test(url.pathname)
+      ) {
+        images.add(url.toString());
+      }
+    } catch {}
+  };
+
+  addImage(extractChinaGrailsMeta(html, "og:image"));
+  addImage(extractChinaGrailsMeta(html, "twitter:image"));
+
+  const imageTags = html.match(/<img\b[^>]*>/gi) || [];
+
+  for (const tag of imageTags) {
+    const match =
+      tag.match(/\bdata-src\s*=\s*["']([^"']+)["']/i) ||
+      tag.match(/\bdata-original\s*=\s*["']([^"']+)["']/i) ||
+      tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i);
+
+    if (match) addImage(match[1]);
+  }
+
+  return [...images].slice(0, 30);
+}
+
+app.get("/api/chinagrails-import", adminOnly, async (req, res) => {
+  const productUrl = String(req.query.url || "").trim();
+
+  if (!isChinaGrailsUrl(productUrl)) {
+    return res.status(400).json({
+      error: "Entre un lien HTTPS valide provenant de chinagrails.com."
+    });
+  }
+
+  try {
+    const response = await fetch(productUrl, {
+      signal: AbortSignal.timeout(15000),
+      redirect: "manual",
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml"
+      }
+    });
+
+    // On refuse les redirections pour éviter de récupérer un autre domaine.
+    if (response.status >= 300 && response.status < 400) {
+      return res.status(502).json({
+        error: "ChinaGrails a redirigé la page. L'import ne peut pas suivre cette redirection."
+      });
+    }
+
+    if (!response.ok) {
+      return res.status(502).json({
+        error: "ChinaGrails n'a pas permis de récupérer cette fiche produit."
+      });
+    }
+
+    const contentType = response.headers.get("content-type") || "";
+
+    if (!contentType.includes("text/html")) {
+      return res.status(422).json({
+        error: "La page reçue ne contient pas de HTML."
+      });
+    }
+
+    const html = (await response.text()).slice(0, 5000000);
+
+    const title =
+      extractChinaGrailsMeta(html, "og:title") ||
+      extractChinaGrailsMeta(html, "twitter:title") ||
+      decodeHtml(
+        (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || ""
+      ).replace(/\s+/g, " ").trim();
+
+    const description =
+      extractChinaGrailsMeta(html, "og:description") ||
+      extractChinaGrailsMeta(html, "description") ||
+      extractChinaGrailsMeta(html, "twitter:description");
+
+    const images = extractChinaGrailsImages(html, productUrl);
+    const image = images[0] || "";
+
+    const priceText =
+      extractChinaGrailsMeta(html, "product:price:amount") ||
+      extractChinaGrailsMeta(html, "og:price:amount") ||
+      (html.match(/(?:¥|￥|CNY|RMB)\s*([0-9]+(?:[.,][0-9]{1,2})?)/i) || [])[1] ||
+      (html.match(/([0-9]+(?:[.,][0-9]{1,2})?)\s*(?:CNY|RMB|元)/i) || [])[1] ||
+      "";
+
+    const price = priceText
+      ? String(priceText).replace(",", ".").trim()
+      : "";
+
+    // Le poids n'est rempli que si une valeur explicite est présente.
+    const weightMatch = html.match(
+      /(?:weight|重量|产品重量|商品重量)[^0-9]{0,40}([0-9]+(?:[.,][0-9]+)?)\s*(kg|公斤|g|克)\b/i
+    );
+
+    let weight_g = null;
+
+    if (weightMatch) {
+      const amount = Number(weightMatch[1].replace(",", "."));
+      const unit = weightMatch[2].toLowerCase();
+
+      if (Number.isFinite(amount) && amount > 0) {
+        weight_g = unit === "kg" || unit === "公斤"
+          ? amount * 1000
+          : amount;
+      }
+    }
+
+    const product = {
+      title: title.slice(0, 120),
+      category: "Autre",
+      price,
+      image,
+      product_url: productUrl,
+      description: description.slice(0, 3000),
+      qc_images: images.slice(1, 30),
+      weight_g,
+      weight_source: weight_g !== null ? "manual" : ""
+    };
+
+    if (
+      !product.title &&
+      !product.price &&
+      !product.image &&
+      !product.description &&
+      !product.qc_images.length
+    ) {
+      return res.status(422).json({
+        error: "La fiche a été ouverte, mais aucune information produit exploitable n'a été trouvée."
+      });
+    }
+
+    return res.json({
+      success: true,
+      product
+    });
+  } catch (error) {
+    console.error("Erreur import ChinaGrails:", error.message);
+
+    return res.status(502).json({
+      error: "Impossible de récupérer cette fiche ChinaGrails."
+    });
+  }
+});
     // Interface d'import Weidian ajoutée automatiquement.
     function setupStoreImport() {
       const form = document.getElementById("product-form");
