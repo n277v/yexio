@@ -286,35 +286,33 @@ const Yexio = (() => {
     }
   }
 
-  // Galerie publique des tenues.
+  // Galerie publique des tenues : une photo par Outfit.
   async function loadHomeOutfits() {
     const target = document.getElementById("home-outfits");
     if (!target) return;
 
     try {
       const outfits = await api("/api/outfits");
-      target.innerHTML = outfits.slice(0,3).map(outfitCard).join("") ||
+      const safeOutfits = Array.isArray(outfits) ? outfits : [];
+
+      target.innerHTML = safeOutfits.slice(0,3).map(outfitCard).join("") ||
         '<p class="empty">Aucune tenue publiée pour le moment.</p>';
     } catch {
       target.innerHTML = '<p class="empty">La galerie Outfits sera bientôt disponible.</p>';
     }
   }
 
+  // Une photo, sans titre ni description.
   function outfitCard(outfit) {
-    const photos = Array.isArray(outfit.photos)
-      ? outfit.photos
-      : outfit.image ? [outfit.image] : [];
+    if (!outfit || !outfit.image) return "";
 
     return `
       <article class="card outfit-card">
-        ${photos[0]
-          ? `<img src="${esc(photos[0])}" alt="${esc(outfit.title || "Tenue YEXIO")}">`
-          : '<div class="card-art"><span>Y</span></div>'}
-        <div class="card-body">
-          <h3>${esc(outfit.title || "Outfit")}</h3>
-          <p>${esc(outfit.description || "")}</p>
-          ${photos.length > 1 ? `<small>${photos.length} photos</small>` : ""}
-        </div>
+        <img
+          src="${esc(outfit.image)}"
+          alt="Outfit YEXIO"
+          loading="lazy"
+        >
       </article>`;
   }
 
@@ -325,7 +323,9 @@ const Yexio = (() => {
     try {
       if (type === "outfits") {
         const outfits = await api("/api/outfits");
-        target.innerHTML = outfits.map(outfitCard).join("") ||
+        const safeOutfits = Array.isArray(outfits) ? outfits : [];
+
+        target.innerHTML = safeOutfits.map(outfitCard).join("") ||
           '<p class="empty">Aucune tenue publiée pour le moment.</p>';
         return;
       }
@@ -849,74 +849,86 @@ const Yexio = (() => {
       });
     }
 
-    // Ces routes seront ajoutées dans server.js pour enregistrer les fichiers sur Render.
+    // Gestion des Outfits : une photo par entrée.
     async function loadOutfits() {
       const target = document.getElementById("admin-outfits");
       if (!target) return;
 
       try {
         const outfits = await api("/api/admin/outfits");
+        const safeOutfits = Array.isArray(outfits) ? outfits : [];
 
-        target.innerHTML = outfits.map(outfit => `
+        target.innerHTML = safeOutfits.map(outfit => `
           <li>
-            <div>
-              <b>${esc(outfit.title)}</b>
-              <p>${esc(outfit.description || "")}</p>
-              <small>${Array.isArray(outfit.photos) ? outfit.photos.length : 0} photo(s)</small>
-            </div>
-            <button type="button" data-outfit-delete="${esc(outfit.id)}">Supprimer</button>
+            <img
+              src="${esc(outfit.image)}"
+              alt="Outfit"
+              style="width:100px;border-radius:10px;"
+              loading="lazy"
+            >
+            <button type="button" data-outfit-delete="${esc(outfit.id)}">
+              Supprimer
+            </button>
           </li>
         `).join("") || "Aucun Outfit publié.";
 
         target.querySelectorAll("[data-outfit-delete]").forEach(button => {
           button.onclick = async () => {
-            if (!confirm("Supprimer cet Outfit ?")) return;
+            if (!confirm("Supprimer cette photo ?")) return;
+
             try {
               await api("/api/admin/outfits/" + encodeURIComponent(button.dataset.outfitDelete),{
                 method:"DELETE"
               });
               await loadOutfits();
-              say("Outfit supprimé.");
+              say("Photo supprimée.");
             } catch (e) {
               say(e.message);
             }
           };
         });
       } catch (e) {
-        target.textContent = "La gestion des Outfits nécessite encore la route serveur : " + e.message;
+        target.textContent = "Erreur de chargement des Outfits : " + e.message;
       }
     }
 
-    // Aperçu local avant l'envoi des photos Outfit.
+    // Aperçu de la photo Outfit avant l'envoi.
     const outfitForm = document.getElementById("outfit-form");
     const outfitFiles = document.getElementById("outfit-files");
     const outfitPreview = document.getElementById("outfit-preview");
 
     outfitFiles?.addEventListener("change", () => {
       if (!outfitPreview) return;
+
       outfitPreview.innerHTML = "";
+      const file = outfitFiles.files?.[0];
 
-      [...(outfitFiles.files || [])].forEach(file => {
-        if (!file.type.startsWith("image/")) return;
+      if (!file || !file.type.startsWith("image/")) return;
 
-        const image = document.createElement("img");
-        image.alt = "Aperçu de la photo";
-        image.src = URL.createObjectURL(file);
-        image.onload = () => URL.revokeObjectURL(image.src);
-        outfitPreview.appendChild(image);
-      });
+      const image = document.createElement("img");
+      image.alt = "Aperçu de la photo Outfit";
+      image.src = URL.createObjectURL(file);
+      image.onload = () => URL.revokeObjectURL(image.src);
+      outfitPreview.appendChild(image);
     });
 
     outfitForm?.addEventListener("submit", async e => {
       e.preventDefault();
 
-      const formData = new FormData(outfitForm);
-      const files = outfitFiles?.files || [];
+      const file = outfitFiles?.files?.[0];
 
-      if (!files.length) {
-        say("Choisis au moins une photo pour cet Outfit.");
+      if (!file) {
+        say("Choisis une photo.");
         return;
       }
+
+      if (!file.type.startsWith("image/")) {
+        say("Le fichier choisi doit être une image.");
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append("image", file);
 
       try {
         await api("/api/admin/outfits",{
@@ -926,10 +938,11 @@ const Yexio = (() => {
 
         outfitForm.reset();
         if (outfitPreview) outfitPreview.innerHTML = "";
+
         await loadOutfits();
-        say("Outfit envoyé.");
+        say("Photo Outfit publiée !");
       } catch (err) {
-        say("Enregistrement Outfit impossible pour le moment : " + err.message);
+        say("Impossible de publier la photo : " + err.message);
       }
     });
 
