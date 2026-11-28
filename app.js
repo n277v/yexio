@@ -53,6 +53,24 @@ const Yexio = (() => {
     return agent.url_template.replaceAll("{id}", encodeURIComponent(id));
   }
 
+  function formatPrice(value) {
+    if (value === null || value === undefined || value === "") return "";
+    const n = Number(value);
+    if (Number.isFinite(n)) return n.toFixed(2) + " €";
+    return String(value);
+  }
+
+  function couponLink(agent) {
+    if (!agent?.coupon_url) return "";
+    try {
+      const u = new URL(agent.coupon_url);
+      if (u.protocol !== "https:") return "";
+      return `<p><a href="${esc(u.href)}" target="_blank" rel="noopener noreferrer">Voir le coupon de ${esc(agent.name)}</a></p>`;
+    } catch {
+      return "";
+    }
+  }
+
   const card = p => `
     <a class="card product-card" href="produit.html?id=${encodeURIComponent(p.id)}">
       ${p.image ? `<img src="${esc(p.image)}" alt="${esc(p.title)}">` : '<div class="card-art"><span>Y</span></div>'}
@@ -96,6 +114,7 @@ const Yexio = (() => {
               </div>
               ${agents.length ? "" : '<p class="muted">Aucun agent disponible pour le moment.</p>'}
             </div>`;
+
           screen.querySelectorAll("[data-id]").forEach(b => {
             b.onclick = () => {
               const agent = agents.find(a => String(a.id) === b.dataset.id);
@@ -146,6 +165,7 @@ const Yexio = (() => {
 
     try {
       const [all,cats] = await Promise.all([products(),api("/api/categories")]);
+
       if (filter) {
         filter.innerHTML = '<option value="">Toutes les catégories</option>' +
           cats.map(c => `<option>${esc(c)}</option>`).join("");
@@ -180,6 +200,10 @@ const Yexio = (() => {
       const chosen = selectedAgent();
       const agent = chosen && agents.find(a => String(a.id) === String(chosen.id));
 
+      const weightText = p.weight_g
+        ? `${esc(p.weight_g)} g${p.weight_source === "measured" ? " (mesuré)" : p.weight_source === "estimated" ? " (estimé)" : ""}`
+        : "Non renseigné";
+
       root.innerHTML = `
         <div class="product-detail">
           ${p.image ? `<img class="product-main-image" src="${esc(p.image)}" alt="${esc(p.title)}">` : '<div class="card-art"><span>Y</span></div>'}
@@ -187,8 +211,10 @@ const Yexio = (() => {
             <p class="eyebrow">${esc(p.category)}</p>
             <h1>${esc(p.title)}</h1>
             <h2>${esc(p.price || "Prix non renseigné")}</h2>
+            <p><b>Poids :</b> ${weightText}</p>
             <p>${esc(p.description)}</p>
             <p id="chosen-agent-label"><b>Agent sélectionné :</b> ${esc(agent?.name || "Aucun")}</p>
+            ${couponLink(agent)}
             <div class="product-actions">
               <button class="btn" id="buy-agent" type="button">Acheter chez ${esc(agent?.name || "mon agent")}</button>
               <a class="btn btn-secondary" href="convertisseur.html">Convertir un autre lien</a>
@@ -327,7 +353,6 @@ const Yexio = (() => {
     }
   }
 
-  // Récupération des photos QC : ancien format RepsAPI + formats imbriqués.
   function collectImageUrls(data) {
     const urls = new Set();
     const seen = new Set();
@@ -359,20 +384,16 @@ const Yexio = (() => {
       }
     }
 
-    // Ancien format RepsAPI
     if (Array.isArray(data?.listing_photos)) {
       data.listing_photos.forEach(add);
     }
 
     if (Array.isArray(data?.batches)) {
       data.batches.forEach(batch => {
-        if (Array.isArray(batch?.photos)) {
-          batch.photos.forEach(add);
-        }
+        if (Array.isArray(batch?.photos)) batch.photos.forEach(add);
       });
     }
 
-    // Recherche complémentaire dans les autres formats de réponse.
     function walk(value) {
       if (!value || typeof value !== "object" || seen.has(value)) return;
       seen.add(value);
@@ -396,7 +417,6 @@ const Yexio = (() => {
     }
 
     walk(data);
-
     return [...urls].slice(0, 30);
   }
 
@@ -424,6 +444,7 @@ const Yexio = (() => {
         <li>
           <b>${esc(a.name)}</b>
           <small>${esc(a.url_template)}</small>
+          ${a.coupon_url ? `<small><a href="${esc(a.coupon_url)}" target="_blank" rel="noopener noreferrer">Lien du coupon</a></small>` : '<small>Aucun coupon renseigné</small>'}
           <button type="button" data-edit-agent="${a.id}">Modifier</button>
           <button type="button" data-delete-agent="${a.id}">Supprimer</button>
         </li>`).join("") || "<li>Aucun agent ajouté.</li>";
@@ -434,6 +455,8 @@ const Yexio = (() => {
           if (!a) return;
           document.getElementById("new-agent").value = a.name;
           document.getElementById("new-agent-template").value = a.url_template;
+          const couponField = document.getElementById("new-agent-coupon");
+          if (couponField) couponField.value = a.coupon_url || "";
           document.getElementById("add-agent").dataset.editId = a.id;
           document.getElementById("add-agent").textContent = "Enregistrer les modifications";
           window.scrollTo({top:0,behavior:"smooth"});
@@ -483,9 +506,14 @@ const Yexio = (() => {
           try {
             const p = await api("/api/products/" + b.dataset.edit);
             const f = document.getElementById("product-form");
+
             ["title","category","price","product_url","image","description"].forEach(k => {
-              f.elements[k].value = p[k] || "";
+              if (f.elements[k]) f.elements[k].value = p[k] || "";
             });
+
+            if (f.elements.weight) f.elements.weight.value = p.weight_g ?? "";
+            if (f.elements.weight_source) f.elements.weight_source.value = p.weight_source || "manual";
+
             f.elements.id.value = p.id;
             f.elements.qc_images.value = (p.qc_images || []).join("\n");
             window.scrollTo({top:0,behavior:"smooth"});
@@ -527,21 +555,32 @@ const Yexio = (() => {
     }
 
     const form = document.getElementById("product-form");
+
     if (form) {
       form.onsubmit = async e => {
         e.preventDefault();
+
         const b = Object.fromEntries(new FormData(form).entries());
-        b.qc_images = b.qc_images.split(/\n/).map(x => x.trim()).filter(Boolean);
+        b.qc_images = (b.qc_images || "").split(/\n/).map(x => x.trim()).filter(Boolean);
+
+        const weightValue = form.elements.weight?.value;
+        b.weight_g = weightValue === "" || weightValue === undefined ? null : Number(weightValue);
+        b.weight_source = form.elements.weight_source?.value || "manual";
+
         const id = form.elements.id.value;
         delete b.id;
+        delete b.weight;
 
         try {
           await api(id ? "/api/products/" + id : "/api/products", {
             method:id ? "PUT" : "POST",
             body:JSON.stringify(b)
           });
+
           form.reset();
           form.elements.id.value = "";
+          if (form.elements.weight_source) form.elements.weight_source.value = "manual";
+
           say("Article enregistré.");
           await loadProducts();
         } catch(err) {
@@ -551,20 +590,26 @@ const Yexio = (() => {
     }
 
     const addAgent = document.getElementById("add-agent");
+
     if (addAgent) {
       addAgent.onclick = async () => {
         const name = document.getElementById("new-agent").value.trim();
         const url_template = document.getElementById("new-agent-template").value.trim();
+        const coupon_url = document.getElementById("new-agent-coupon")?.value.trim() || "";
         const editId = addAgent.dataset.editId;
 
         try {
           await api(editId ? "/api/agents/" + editId : "/api/agents", {
             method:editId ? "PUT" : "POST",
-            body:JSON.stringify({name,url_template})
+            body:JSON.stringify({name,url_template,coupon_url})
           });
 
           document.getElementById("new-agent").value = "";
           document.getElementById("new-agent-template").value = "";
+
+          const couponField = document.getElementById("new-agent-coupon");
+          if (couponField) couponField.value = "";
+
           delete addAgent.dataset.editId;
           addAgent.textContent = "Ajouter l'agent";
           say("Agent enregistré.");
@@ -581,6 +626,7 @@ const Yexio = (() => {
     });
 
     const qcButton = document.getElementById("fetch-qc");
+
     if (qcButton) {
       qcButton.onclick = async () => {
         const url = form.elements.product_url.value.trim();
@@ -591,24 +637,54 @@ const Yexio = (() => {
           return;
         }
 
-        output.textContent = "Recherche des photos QC...";
+        output.textContent = "Recherche des photos QC, du prix et du poids...";
 
-        try {
-          const data = await api("/api/qc?url=" + encodeURIComponent(url));
-          const images = collectImageUrls(data);
+        const results = await Promise.allSettled([
+          api("/api/qc?url=" + encodeURIComponent(url)),
+          api("/api/lookup?url=" + encodeURIComponent(url))
+        ]);
 
-          if (!images.length) {
-            output.textContent = "RepsAPI a répondu, mais je n'ai pas trouvé de liens de photos reconnus dans sa réponse.";
-            return;
+        const messages = [];
+
+        if (results[0].status === "fulfilled") {
+          const images = collectImageUrls(results[0].value);
+
+          if (images.length) {
+            const field = form.elements.qc_images;
+            const existing = field.value.split(/\n/).map(x => x.trim()).filter(Boolean);
+            field.value = [...new Set([...existing, ...images])].join("\n");
+            messages.push(images.length + " photo(s) QC ajoutée(s)");
+          } else {
+            messages.push("Aucune photo QC reconnue");
+          }
+        } else {
+          messages.push("Photos QC : " + results[0].reason.message);
+        }
+
+        if (results[1].status === "fulfilled") {
+          const data = results[1].value;
+
+          if (data.price !== null && data.price !== undefined && data.price !== "") {
+            form.elements.price.value = formatPrice(data.price);
+            messages.push("Prix récupéré");
+          } else {
+            messages.push("Prix non trouvé");
           }
 
-          const field = form.elements.qc_images;
-          const existing = field.value.split(/\n/).map(x => x.trim()).filter(Boolean);
-          field.value = [...new Set([...existing, ...images])].join("\n");
-          output.textContent = images.length + " photo(s) QC ajoutée(s).";
-        } catch(e) {
-          output.textContent = e.message;
+          if (data.weight_g !== null && data.weight_g !== undefined && Number(data.weight_g) > 0) {
+            if (form.elements.weight) form.elements.weight.value = data.weight_g;
+            if (form.elements.weight_source) {
+              form.elements.weight_source.value = data.weight_source || "estimated";
+            }
+            messages.push("Poids récupéré : " + data.weight_g + " g");
+          } else {
+            messages.push("Poids non trouvé");
+          }
+        } else {
+          messages.push("Prix/poids : " + results[1].reason.message);
         }
+
+        output.textContent = messages.join(" · ");
       };
     }
   }
@@ -623,6 +699,7 @@ const Yexio = (() => {
 
     try {
       const agents = await getAgents();
+
       if (agentSelect) {
         agentSelect.innerHTML = agents.map(a =>
           `<option value="${a.id}">${esc(a.name)}</option>`
@@ -639,6 +716,7 @@ const Yexio = (() => {
       try {
         const agents = await getAgents();
         const chosen = selectedAgent();
+
         const agent = agentSelect
           ? agents.find(a => String(a.id) === agentSelect.value)
           : chosen && agents.find(a => String(a.id) === String(chosen.id));
@@ -646,10 +724,12 @@ const Yexio = (() => {
         if (!agent) throw new Error("Choisis un agent sur la page d'accueil ou dans la liste.");
 
         const converted = convertUrl(input.value.trim(), agent);
+
         output.hidden = false;
         output.innerHTML = `
           <p><b>Lien converti pour ${esc(agent.name)} :</b></p>
-          <a href="${esc(converted)}" target="_blank" rel="noopener">${esc(converted)}</a>
+          <a href="${esc(converted)}" target="_blank" rel="noopener noreferrer">${esc(converted)}</a>
+          ${couponLink(agent)}
           <p><button class="btn" type="button" id="copy-converted">Copier le lien</button></p>`;
 
         document.getElementById("copy-converted").onclick = async () => {
