@@ -6,7 +6,67 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>YEXIO — Accueil</title>
 <link rel="stylesheet" href="style.css">
+
+<style>
+/* Catégories de la page d'accueil */
+.home-categories {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 14px;
+  margin-top: 24px;
+}
+
+.home-category {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 76px;
+  padding: 16px;
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 14px;
+  background: rgba(255,255,255,.035);
+  color: inherit;
+  text-decoration: none;
+  text-align: center;
+  font-weight: 600;
+  transition: .2s ease;
+}
+
+.home-category:hover {
+  transform: translateY(-3px);
+  border-color: #a78bfa;
+  background: rgba(167,139,250,.12);
+}
+
+.home-category.active {
+  border-color: #a78bfa;
+  background: rgba(167,139,250,.16);
+}
+
+.category-loading,
+.category-error {
+  grid-column: 1 / -1;
+  color: #aaa;
+}
+
+#discord-link[hidden] {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .home-categories {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .home-category {
+    min-height: 65px;
+    padding: 12px;
+  }
+}
+</style>
 </head>
+
 <body>
 
 <!-- Choix de l'agent -->
@@ -16,9 +76,11 @@
     <p class="eyebrow">BIENVENUE DANS</p>
     <h1>YEXIO</h1>
     <p>Choisis ton agent pour entrer dans ton univers.</p>
+
     <div class="agent-list" id="agent-options">
       <p class="muted">Chargement des agents...</p>
     </div>
+
     <button type="button" id="skip-agent" class="btn btn-secondary">
       Choisir plus tard
     </button>
@@ -43,8 +105,7 @@
   <div class="header-actions">
     <span class="agent-label" id="agent-label">Agent : —</span>
 
-    <button type="button" class="btn btn-secondary"
-      id="change-agent">
+    <button type="button" class="btn btn-secondary" id="change-agent">
       Changer d'agent
     </button>
 
@@ -53,14 +114,11 @@
       <option value="CNY">¥ CNY</option>
     </select>
 
-    <button type="button" class="btn btn-secondary"
-      id="account-open">
+    <button type="button" class="btn btn-secondary" id="account-open">
       Créer un compte
     </button>
 
-    <a class="btn btn-secondary" id="discord-link"
-      href="#" aria-disabled="true"
-      title="Invitation Discord bientôt disponible">
+    <a class="btn btn-secondary" id="discord-link" href="#" hidden>
       Discord
     </a>
   </div>
@@ -69,8 +127,9 @@
 <!-- Fenêtre compte -->
 <div id="account-modal" class="agent-screen">
   <div class="agent-box">
-    <button type="button" id="account-close"
-      class="btn btn-secondary">Fermer</button>
+    <button type="button" id="account-close" class="btn btn-secondary">
+      Fermer
+    </button>
 
     <h2>Ton compte YEXIO</h2>
     <p id="account-message">Connecte-toi ou crée ton compte.</p>
@@ -87,10 +146,15 @@
       </label>
 
       <button class="btn" type="submit">Se connecter</button>
+
+      <button class="btn btn-secondary" type="button" id="register-button">
+        Créer un compte
+      </button>
+
       <button class="btn btn-secondary" type="button"
-        id="register-button">Créer un compte</button>
-      <button class="btn btn-secondary" type="button"
-        id="account-logout" hidden>Se déconnecter</button>
+        id="account-logout" hidden>
+        Se déconnecter
+      </button>
     </form>
   </div>
 </div>
@@ -101,6 +165,7 @@
     <div>
       <p class="eyebrow">TON UNIVERS COMMENCE ICI</p>
       <h1>Explore. Découvre.<br><em>Partage.</em></h1>
+
       <p class="muted">
         Bienvenue sur YEXIO, ton catalogue de découvertes.
       </p>
@@ -119,6 +184,21 @@
     </div>
   </section>
 
+  <!-- Catégories -->
+  <section class="section" id="home-categories-section">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">EXPLORE TON CATALOGUE</p>
+        <h2>Toutes les catégories</h2>
+      </div>
+      <a href="catalogue.html" class="more">Tout le catalogue →</a>
+    </div>
+
+    <div id="home-categories" class="home-categories">
+      <p class="category-loading">Chargement des catégories...</p>
+    </div>
+  </section>
+
   <section class="section">
     <div class="section-head">
       <div>
@@ -127,6 +207,7 @@
       </div>
       <a href="populaires.html" class="more">Tout voir →</a>
     </div>
+
     <div id="popular-list" class="cards"></div>
   </section>
 
@@ -138,6 +219,7 @@
       </div>
       <a href="nouveautes.html" class="more">Tout voir →</a>
     </div>
+
     <div id="new-list" class="cards"></div>
   </section>
 
@@ -190,6 +272,59 @@
     })
     .catch(() => {});
 
+  // Chargement des catégories
+  async function loadHomeCategories() {
+    const container = $("home-categories");
+
+    try {
+      const response = await fetch("/api/categories");
+      if (!response.ok) {
+        throw new Error("Impossible de charger les catégories.");
+      }
+
+      const data = await response.json();
+
+      const categories = Array.isArray(data)
+        ? data
+        : Array.isArray(data.categories)
+          ? data.categories
+          : [];
+
+      container.replaceChildren();
+
+      if (!categories.length) {
+        container.innerHTML =
+          '<p class="category-loading">Aucune catégorie disponible.</p>';
+        return;
+      }
+
+      categories.forEach(category => {
+        const name = typeof category === "string"
+          ? category
+          : category.name || category.category || "";
+
+        if (!name.trim()) return;
+
+        const link = document.createElement("a");
+        link.className = "home-category";
+        link.textContent = name;
+        link.href = "catalogue.html?category=" + encodeURIComponent(name);
+
+        container.appendChild(link);
+      });
+
+      if (!container.children.length) {
+        container.innerHTML =
+          '<p class="category-loading">Aucune catégorie disponible.</p>';
+      }
+    } catch (error) {
+      container.innerHTML =
+        '<p class="category-error">Impossible de charger les catégories. Réessaie plus tard.</p>';
+    }
+  }
+
+  loadHomeCategories();
+
   // Changement d'agent
   $("change-agent")?.addEventListener("click", () => {
     $("agent-screen")?.classList.add("show");
@@ -199,19 +334,55 @@
     $("agent-screen")?.classList.remove("show");
   });
 
-  // Devise : la conversion réelle sera raccordée dans app.js
+  // Devise
   const currency = $("currency-selector");
   const savedCurrency = localStorage.getItem("yexio_currency");
 
-  if (savedCurrency && ["EUR","CNY"].includes(savedCurrency)) {
+  if (savedCurrency && ["EUR", "CNY"].includes(savedCurrency)) {
     currency.value = savedCurrency;
   }
 
   currency?.addEventListener("change", () => {
     localStorage.setItem("yexio_currency", currency.value);
+
     window.dispatchEvent(new CustomEvent("yexio:currencychange", {
-      detail: {currency: currency.value}
+      detail: { currency: currency.value }
     }));
+  });
+
+  // Lien Discord
+  function updateDiscordLink() {
+    const discord = $("discord-link");
+    const savedLink = localStorage.getItem("yexio_discord_url");
+
+    if (savedLink) {
+      try {
+        const url = new URL(savedLink);
+
+        if (url.protocol === "https:" &&
+            (url.hostname === "discord.gg" ||
+             url.hostname === "www.discord.gg" ||
+             url.hostname === "discord.com" ||
+             url.hostname === "www.discord.com")) {
+          discord.href = url.href;
+          discord.hidden = false;
+          discord.target = "_blank";
+          discord.rel = "noopener noreferrer";
+          return;
+        }
+      } catch {}
+    }
+
+    discord.hidden = true;
+    discord.removeAttribute("href");
+  }
+
+  updateDiscordLink();
+
+  window.addEventListener("storage", event => {
+    if (event.key === "yexio_discord_url") {
+      updateDiscordLink();
+    }
   });
 
   // Fenêtre de compte
@@ -233,12 +404,12 @@
 
     try {
       const r = await fetch("/api/user/login", {
-        method:"POST",
-        headers:{"Content-Type":"application/json"},
-        credentials:"same-origin",
-        body:JSON.stringify({
-          username:form.elements.username.value,
-          password:form.elements.password.value
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        credentials: "same-origin",
+        body: JSON.stringify({
+          username: form.elements.username.value,
+          password: form.elements.password.value
         })
       });
 
@@ -255,12 +426,12 @@
   $("register-button")?.addEventListener("click", async () => {
     try {
       const r = await fetch("/api/register", {
-        method:"POST",
-        headers:{"Content-Type":"application/json"},
-        credentials:"same-origin",
-        body:JSON.stringify({
-          username:form.elements.username.value,
-          password:form.elements.password.value
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        credentials: "same-origin",
+        body: JSON.stringify({
+          username: form.elements.username.value,
+          password: form.elements.password.value
         })
       });
 
@@ -277,11 +448,13 @@
   async function refreshAccount() {
     try {
       const r = await fetch("/api/user/me", {
-        credentials:"same-origin"
+        credentials: "same-origin"
       });
+
       if (!r.ok) return;
 
       const u = await r.json();
+
       message.textContent = "Connecté en tant que " + u.username;
       form.elements.username.hidden = true;
       form.elements.password.hidden = true;
@@ -294,9 +467,10 @@
   $("account-logout")?.addEventListener("click", async () => {
     try {
       await fetch("/api/user/logout", {
-        method:"POST",
-        credentials:"same-origin"
+        method: "POST",
+        credentials: "same-origin"
       });
+
       location.reload();
     } catch {
       message.textContent = "Impossible de se déconnecter.";
