@@ -45,8 +45,6 @@ const Yexio = (() => {
       return "Prix non renseigné";
     }
 
-    // Les prix sont interprétés comme des yuans, même si une ancienne
-    // version avait ajouté un symbole € par erreur.
     const normalized = String(value)
       .replace(",", ".")
       .replace(/[^\d.-]/g, "");
@@ -63,7 +61,6 @@ const Yexio = (() => {
     }).format(converted);
   }
 
-  // Garde le prix sous forme numérique en yuans dans la base de données.
   function formatPrice(value) {
     if (value === null || value === undefined || value === "") return "";
     const amount = Number(String(value).replace(",", ".").replace(/[^\d.-]/g, ""));
@@ -655,7 +652,6 @@ const Yexio = (() => {
         b.weight_g = weightValue === "" || weightValue === undefined ? null : Number(weightValue);
         b.weight_source = form.elements.weight_source?.value || "manual";
 
-        // Le prix saisi manuellement est lui aussi enregistré en yuans.
         b.price = formatPrice(b.price);
 
         const id = form.elements.id.value;
@@ -728,17 +724,33 @@ const Yexio = (() => {
           return;
         }
 
-        output.textContent = "Recherche des photos QC, du prix et du poids...";
+        output.textContent = "Recherche de l'image principale, des photos QC, du prix et du poids...";
 
         const results = await Promise.allSettled([
+          api("/api/product-image?url=" + encodeURIComponent(url)),
           api("/api/qc?url=" + encodeURIComponent(url)),
           api("/api/lookup?url=" + encodeURIComponent(url))
         ]);
 
         const messages = [];
 
+        // Première image du produit Weidian
         if (results[0].status === "fulfilled") {
-          const images = collectImageUrls(results[0].value);
+          const data = results[0].value;
+
+          if (data.image && form.elements.image) {
+            form.elements.image.value = data.image;
+            messages.push("Image principale récupérée");
+          } else {
+            messages.push("Image principale non trouvée");
+          }
+        } else {
+          messages.push("Image principale : " + results[0].reason.message);
+        }
+
+        // Photos QC
+        if (results[1].status === "fulfilled") {
+          const images = collectImageUrls(results[1].value);
 
           if (images.length) {
             const field = form.elements.qc_images;
@@ -749,11 +761,12 @@ const Yexio = (() => {
             messages.push("Aucune photo QC reconnue");
           }
         } else {
-          messages.push("Photos QC : " + results[0].reason.message);
+          messages.push("Photos QC : " + results[1].reason.message);
         }
 
-        if (results[1].status === "fulfilled") {
-          const data = results[1].value;
+        // Prix et poids
+        if (results[2].status === "fulfilled") {
+          const data = results[2].value;
 
           if (data.price !== null && data.price !== undefined && data.price !== "") {
             form.elements.price.value = formatPrice(data.price);
@@ -774,7 +787,7 @@ const Yexio = (() => {
             messages.push("Poids non trouvé");
           }
         } else {
-          messages.push("Prix/poids : " + results[1].reason.message);
+          messages.push("Prix/poids : " + results[2].reason.message);
         }
 
         output.textContent = messages.join(" · ");
