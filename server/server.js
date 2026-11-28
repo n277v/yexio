@@ -1,3 +1,4 @@
+
 const express = require("express");
 const path = require("path");
 const fs = require("fs");
@@ -10,6 +11,7 @@ const Database = require("better-sqlite3");
 const rateLimit = require("express-rate-limit");
 
 const app = express();
+
 app.set("trust proxy", 1);
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
@@ -22,6 +24,7 @@ fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 fs.mkdirSync(uploadDir, { recursive: true });
 
 const db = new Database(dbPath);
+
 db.pragma("journal_mode = WAL");
 
 db.exec(`
@@ -106,9 +109,18 @@ if (agentCount.total === 0) {
 }
 
 const categories = [
-  "Pull", "Chaussure", "T-shirt", "Short", "Pantalon",
-  "Casquette", "Montre", "Électronique", "Doudoune",
-  "Veste", "Accessoire", "Autre"
+  "Pull",
+  "Chaussure",
+  "T-shirt",
+  "Short",
+  "Pantalon",
+  "Casquette",
+  "Montre",
+  "Électronique",
+  "Doudoune",
+  "Veste",
+  "Accessoire",
+  "Autre"
 ];
 
 const authLimit = rateLimit({
@@ -129,14 +141,20 @@ const upload = multer({
       );
     }
   }),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  limits: {
+    fileSize: 5 * 1024 * 1024,
+    files: 1
+  },
   fileFilter: (_req, file, cb) => {
-    cb(null, ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.mimetype));
+    cb(
+      null,
+      ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.mimetype)
+    );
   }
 });
 
-function clean(v, max = 2000) {
-  return String(v ?? "").trim().slice(0, max);
+function clean(value, max = 2000) {
+  return String(value ?? "").trim().slice(0, max);
 }
 
 function adminOnly(req, res, next) {
@@ -144,22 +162,29 @@ function adminOnly(req, res, next) {
     const token = req.cookies.yexio_admin;
 
     if (!token || !process.env.JWT_SECRET) {
-      return res.status(401).json({ error: "Connexion administrateur requise." });
+      return res.status(401).json({
+        error: "Connexion administrateur requise."
+      });
     }
 
     const payload = jwt.verify(token, process.env.JWT_SECRET);
+
     const admin = payload.userId
       ? db.prepare("SELECT id, username, role FROM users WHERE id=?").get(payload.userId)
       : null;
 
     if (!admin || admin.role !== "admin") {
-      return res.status(403).json({ error: "Accès réservé à l'administrateur." });
+      return res.status(403).json({
+        error: "Accès réservé à l'administrateur."
+      });
     }
 
     req.admin = admin;
     next();
   } catch {
-    res.status(401).json({ error: "Session expirée. Reconnecte-toi." });
+    res.status(401).json({
+      error: "Session expirée. Reconnecte-toi."
+    });
   }
 }
 
@@ -168,20 +193,29 @@ function userOnly(req, res, next) {
     const token = req.cookies.yexio_user;
 
     if (!token || !process.env.JWT_SECRET) {
-      return res.status(401).json({ error: "Connecte-toi pour continuer." });
+      return res.status(401).json({
+        error: "Connecte-toi pour continuer."
+      });
     }
 
     const payload = jwt.verify(token, process.env.JWT_SECRET);
-    const user = db.prepare("SELECT id, username, role FROM users WHERE id=?").get(payload.userId);
+
+    const user = db.prepare(
+      "SELECT id, username, role FROM users WHERE id=?"
+    ).get(payload.userId);
 
     if (!user) {
-      return res.status(401).json({ error: "Compte introuvable. Reconnecte-toi." });
+      return res.status(401).json({
+        error: "Compte introuvable. Reconnecte-toi."
+      });
     }
 
     req.user = user;
     next();
   } catch {
-    res.status(401).json({ error: "Session expirée. Reconnecte-toi." });
+    res.status(401).json({
+      error: "Session expirée. Reconnecte-toi."
+    });
   }
 }
 
@@ -194,11 +228,16 @@ function productRow(row) {
     qc = JSON.parse(row.qc_images || "[]");
   } catch {}
 
-  return { ...row, qc_images: qc };
+  return {
+    ...row,
+    qc_images: qc
+  };
 }
 
 function validAgentTemplate(template) {
-  if (!template || !template.includes("{id}")) return false;
+  if (!template || !template.includes("{id}")) {
+    return false;
+  }
 
   try {
     const test = new URL(template.replaceAll("{id}", "123456"));
@@ -223,14 +262,28 @@ function isWeidianUrl(value) {
   try {
     const parsed = new URL(value);
 
-    return parsed.protocol === "https:" &&
-      /(^|\.)weidian\.com$/i.test(parsed.hostname);
+    return (
+      parsed.protocol === "https:" &&
+      /(^|\.)weidian\.com$/i.test(parsed.hostname)
+    );
   } catch {
     return false;
   }
 }
 
-// Récupère une page Weidian et son HTML.
+function isChinaGrailsUrl(value) {
+  try {
+    const parsed = new URL(value);
+
+    return (
+      parsed.protocol === "https:" &&
+      /(^|\.)chinagrails\.com$/i.test(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function getWeidianHtml(url, timeout = 12000) {
   if (!isWeidianUrl(url)) {
     throw new Error("URL Weidian invalide.");
@@ -257,7 +310,6 @@ async function getWeidianHtml(url, timeout = 12000) {
   return (await response.text()).slice(0, 5000000);
 }
 
-// Récupère l'image principale depuis les balises Open Graph.
 function extractMainImage(html, pageUrl) {
   const tags = html.match(/<meta\b[^>]*>/gi) || [];
 
@@ -287,7 +339,6 @@ function extractMainImage(html, pageUrl) {
   return "";
 }
 
-// Récupère les URL d'images dans une réponse RepsAPI.
 function collectImageUrls(data) {
   const found = new Set();
 
@@ -319,7 +370,9 @@ function collectImageUrls(data) {
     }
 
     if (Array.isArray(value)) {
-      for (const item of value) walk(item, parentKey);
+      for (const item of value) {
+        walk(item, parentKey);
+      }
       return;
     }
 
@@ -335,16 +388,15 @@ function collectImageUrls(data) {
   return [...found].slice(0, 30);
 }
 
-// Appelle RepsAPI sans exposer la clé au navigateur.
 async function repsApi(endpoint, url) {
   if (!process.env.REPSAPI_KEY) {
     throw new Error("REPSAPI_KEY non configurée.");
   }
 
   const response = await fetch(
-    "https://repsapi.pl/v1/" + endpoint + "?url=" +
-      encodeURIComponent(url) +
-      (endpoint === "lookup" ? "&currency=EUR" : ""),
+    "https://repsapi.pl/v1/" + endpoint +
+    "?url=" + encodeURIComponent(url) +
+    (endpoint === "lookup" ? "&currency=EUR" : ""),
     {
       signal: AbortSignal.timeout(15000),
       headers: {
@@ -362,7 +414,6 @@ async function repsApi(endpoint, url) {
   return data;
 }
 
-// Convertit les données RepsAPI en données utilisables par YEXIO.
 function parseLookupData(data) {
   const measuredWeight = Number(data?.warehouse?.weight_g);
   const estimatedWeight = Number(data?.weight_estimate?.grams);
@@ -398,7 +449,6 @@ function parseLookupData(data) {
   };
 }
 
-// Limite le nombre de produits traités en même temps.
 async function mapLimit(items, limit, callback) {
   const results = new Array(items.length);
   let nextIndex = 0;
@@ -427,7 +477,6 @@ async function mapLimit(items, limit, callback) {
   return results;
 }
 
-// Découvre les identifiants des produits dans le HTML de la boutique.
 function extractWeidianProductIds(html) {
   const ids = new Set();
 
@@ -448,7 +497,6 @@ function extractWeidianProductIds(html) {
   return [...ids].slice(0, 50);
 }
 
-// Récupère toutes les données d'un article.
 async function enrichWeidianProduct(productUrl) {
   const result = {
     title: "",
@@ -493,16 +541,24 @@ async function enrichWeidianProduct(productUrl) {
   return result;
 }
 
+// Routes générales
 app.get("/api/status", (_req, res) => {
-  res.json({ success: true, message: "YEXIO fonctionne !" });
+  res.json({
+    success: true,
+    message: "YEXIO fonctionne !"
+  });
 });
 
-app.get("/api/categories", (_req, res) => res.json(categories));
+app.get("/api/categories", (_req, res) => {
+  res.json(categories);
+});
 
 // Agents
 app.get("/api/agents", (_req, res) => {
   res.json(
-    db.prepare("SELECT id,name,url_template,coupon_url FROM agents ORDER BY name").all()
+    db.prepare(
+      "SELECT id,name,url_template,coupon_url FROM agents ORDER BY name"
+    ).all()
   );
 });
 
@@ -511,7 +567,9 @@ app.post("/api/agents", adminOnly, (req, res) => {
   const template = clean(req.body.url_template, 1000);
   const couponUrl = clean(req.body.coupon_url, 1000);
 
-  if (!name) return res.status(400).json({ error: "Nom obligatoire." });
+  if (!name) {
+    return res.status(400).json({ error: "Nom obligatoire." });
+  }
 
   if (!validAgentTemplate(template)) {
     return res.status(400).json({
@@ -520,7 +578,9 @@ app.post("/api/agents", adminOnly, (req, res) => {
   }
 
   if (!validCouponUrl(couponUrl)) {
-    return res.status(400).json({ error: "Le lien de réduction doit être une URL HTTPS." });
+    return res.status(400).json({
+      error: "Le lien de réduction doit être une URL HTTPS."
+    });
   }
 
   try {
@@ -540,11 +600,15 @@ app.put("/api/agents/:id", adminOnly, (req, res) => {
   const couponUrl = clean(req.body.coupon_url, 1000);
 
   if (!name || !validAgentTemplate(template)) {
-    return res.status(400).json({ error: "Nom ou modèle d'URL invalide." });
+    return res.status(400).json({
+      error: "Nom ou modèle d'URL invalide."
+    });
   }
 
   if (!validCouponUrl(couponUrl)) {
-    return res.status(400).json({ error: "Le lien de réduction doit être une URL HTTPS." });
+    return res.status(400).json({
+      error: "Le lien de réduction doit être une URL HTTPS."
+    });
   }
 
   try {
@@ -552,7 +616,9 @@ app.put("/api/agents/:id", adminOnly, (req, res) => {
       "UPDATE agents SET name=?,url_template=?,coupon_url=? WHERE id=?"
     ).run(name, template, couponUrl, Number(req.params.id));
 
-    if (!info.changes) return res.status(404).json({ error: "Agent introuvable." });
+    if (!info.changes) {
+      return res.status(404).json({ error: "Agent introuvable." });
+    }
 
     res.json({ success: true });
   } catch {
@@ -583,21 +649,29 @@ app.post("/api/register", authLimit, async (req, res) => {
   }
 
   if (!process.env.JWT_SECRET) {
-    return res.status(503).json({ error: "JWT_SECRET n'est pas configurée." });
+    return res.status(503).json({
+      error: "JWT_SECRET n'est pas configurée."
+    });
   }
 
   try {
     const hash = await bcrypt.hash(password, 12);
 
     const createUser = db.transaction(() => {
-      const isFirst = db.prepare("SELECT COUNT(*) AS n FROM users").get().n === 0;
+      const isFirst = db.prepare(
+        "SELECT COUNT(*) AS n FROM users"
+      ).get().n === 0;
+
       const role = isFirst ? "admin" : "user";
 
       const info = db.prepare(
         "INSERT INTO users(username,password_hash,role) VALUES(?,?,?)"
       ).run(username, hash, role);
 
-      return { id: Number(info.lastInsertRowid), role };
+      return {
+        id: Number(info.lastInsertRowid),
+        role
+      };
     });
 
     const created = createUser();
@@ -618,7 +692,10 @@ app.post("/api/register", authLimit, async (req, res) => {
     res.cookie("yexio_user", token, options);
 
     if (created.role === "admin") {
-      res.cookie("yexio_admin", token, { ...options, sameSite: "strict" });
+      res.cookie("yexio_admin", token, {
+        ...options,
+        sameSite: "strict"
+      });
     }
 
     res.json({
@@ -628,7 +705,9 @@ app.post("/api/register", authLimit, async (req, res) => {
       isAdmin: created.role === "admin"
     });
   } catch {
-    res.status(409).json({ error: "Ce pseudo est déjà utilisé." });
+    res.status(409).json({
+      error: "Ce pseudo est déjà utilisé."
+    });
   }
 });
 
@@ -637,13 +716,19 @@ app.post("/api/user/login", authLimit, async (req, res) => {
   const password = String(req.body.password || "");
 
   if (!process.env.JWT_SECRET) {
-    return res.status(503).json({ error: "JWT_SECRET n'est pas configurée." });
+    return res.status(503).json({
+      error: "JWT_SECRET n'est pas configurée."
+    });
   }
 
-  const user = db.prepare("SELECT * FROM users WHERE username=?").get(username);
+  const user = db.prepare(
+    "SELECT * FROM users WHERE username=?"
+  ).get(username);
 
   if (!user || !(await bcrypt.compare(password, user.password_hash))) {
-    return res.status(401).json({ error: "Pseudo ou mot de passe incorrect." });
+    return res.status(401).json({
+      error: "Pseudo ou mot de passe incorrect."
+    });
   }
 
   const token = jwt.sign(
@@ -662,7 +747,10 @@ app.post("/api/user/login", authLimit, async (req, res) => {
   res.cookie("yexio_user", token, options);
 
   if (user.role === "admin") {
-    res.cookie("yexio_admin", token, { ...options, sameSite: "strict" });
+    res.cookie("yexio_admin", token, {
+      ...options,
+      sameSite: "strict"
+    });
   } else {
     res.clearCookie("yexio_admin");
   }
@@ -689,7 +777,9 @@ app.post("/api/user/logout", (_req, res) => {
 });
 
 app.post("/api/login", (_req, res) => {
-  res.status(410).json({ error: "Utilise la connexion du site." });
+  res.status(410).json({
+    error: "Utilise la connexion du site."
+  });
 });
 
 app.post("/api/logout", (_req, res) => {
@@ -703,18 +793,24 @@ app.get("/api/admin/check", adminOnly, (_req, res) => {
 
 // Produits
 app.get("/api/products", (_req, res) => {
-  const rows = db.prepare("SELECT * FROM products ORDER BY created_at DESC")
-    .all().map(productRow);
+  const rows = db.prepare(
+    "SELECT * FROM products ORDER BY created_at DESC"
+  ).all().map(productRow);
 
   res.json(rows);
 });
 
 app.get("/api/products/:id", (req, res) => {
   const p = productRow(
-    db.prepare("SELECT * FROM products WHERE id=?").get(Number(req.params.id))
+    db.prepare("SELECT * FROM products WHERE id=?")
+      .get(Number(req.params.id))
   );
 
-  if (!p) return res.status(404).json({ error: "Article introuvable." });
+  if (!p) {
+    return res.status(404).json({
+      error: "Article introuvable."
+    });
+  }
 
   const reviews = db.prepare(
     "SELECT id,author,rating,comment,photo,created_at FROM reviews WHERE product_id=? AND status='approved' ORDER BY created_at DESC"
@@ -725,25 +821,34 @@ app.get("/api/products/:id", (req, res) => {
 
 app.post("/api/upload", adminOnly, upload.single("image"), (req, res) => {
   if (!req.file) {
-    return res.status(400).json({ error: "Image invalide." });
+    return res.status(400).json({
+      error: "Image invalide."
+    });
   }
 
-  res.json({ url: "/uploads/" + req.file.filename });
+  res.json({
+    url: "/uploads/" + req.file.filename
+  });
 });
 
 app.post("/api/products", adminOnly, (req, res) => {
   const b = req.body || {};
 
   if (!clean(b.title, 120) || !categories.includes(b.category)) {
-    return res.status(400).json({ error: "Titre et catégorie valides obligatoires." });
+    return res.status(400).json({
+      error: "Titre et catégorie valides obligatoires."
+    });
   }
 
   const weight = Number(b.weight_g);
-  const weightValue = Number.isFinite(weight) && weight > 0 ? weight : null;
+  const weightValue = Number.isFinite(weight) && weight > 0
+    ? weight
+    : null;
 
   const info = db.prepare(`
     INSERT INTO products(
-      title,category,price,product_url,image,description,qc_images,weight_g,weight_source
+      title,category,price,product_url,image,description,
+      qc_images,weight_g,weight_source
     )
     VALUES(?,?,?,?,?,?,?,?,?)
   `).run(
@@ -758,23 +863,30 @@ app.post("/api/products", adminOnly, (req, res) => {
     clean(b.weight_source, 30)
   );
 
-  res.json({ success: true, id: info.lastInsertRowid });
+  res.json({
+    success: true,
+    id: info.lastInsertRowid
+  });
 });
 
 app.put("/api/products/:id", adminOnly, (req, res) => {
   const b = req.body || {};
 
   if (!clean(b.title, 120) || !categories.includes(b.category)) {
-    return res.status(400).json({ error: "Titre et catégorie valides obligatoires." });
+    return res.status(400).json({
+      error: "Titre et catégorie valides obligatoires."
+    });
   }
 
   const weight = Number(b.weight_g);
-  const weightValue = Number.isFinite(weight) && weight > 0 ? weight : null;
+  const weightValue = Number.isFinite(weight) && weight > 0
+    ? weight
+    : null;
 
   const info = db.prepare(`
     UPDATE products
-    SET title=?,category=?,price=?,product_url=?,image=?,description=?,qc_images=?,
-        weight_g=?,weight_source=?
+    SET title=?,category=?,price=?,product_url=?,image=?,description=?,
+        qc_images=?,weight_g=?,weight_source=?
     WHERE id=?
   `).run(
     clean(b.title, 120),
@@ -789,14 +901,22 @@ app.put("/api/products/:id", adminOnly, (req, res) => {
     Number(req.params.id)
   );
 
-  if (!info.changes) return res.status(404).json({ error: "Article introuvable." });
+  if (!info.changes) {
+    return res.status(404).json({
+      error: "Article introuvable."
+    });
+  }
 
   res.json({ success: true });
 });
 
 app.delete("/api/products/:id", adminOnly, (req, res) => {
-  db.prepare("DELETE FROM reviews WHERE product_id=?").run(Number(req.params.id));
-  db.prepare("DELETE FROM products WHERE id=?").run(Number(req.params.id));
+  db.prepare("DELETE FROM reviews WHERE product_id=?")
+    .run(Number(req.params.id));
+
+  db.prepare("DELETE FROM products WHERE id=?")
+    .run(Number(req.params.id));
+
   res.json({ success: true });
 });
 
@@ -807,34 +927,62 @@ app.post("/api/reviews", userOnly, (req, res) => {
   const rating = Number(b.rating);
 
   if (!db.prepare("SELECT id FROM products WHERE id=?").get(productId)) {
-    return res.status(404).json({ error: "Article introuvable." });
+    return res.status(404).json({
+      error: "Article introuvable."
+    });
   }
 
-  if (!Number.isInteger(rating) || rating < 1 || rating > 5 ||
-      clean(b.comment, 1000).length < 3) {
-    return res.status(400).json({ error: "Note ou commentaire invalide." });
+  if (
+    !Number.isInteger(rating) ||
+    rating < 1 ||
+    rating > 5 ||
+    clean(b.comment, 1000).length < 3
+  ) {
+    return res.status(400).json({
+      error: "Note ou commentaire invalide."
+    });
   }
 
   db.prepare(
     "INSERT INTO reviews(product_id,author,rating,comment,photo,status) VALUES(?,?,?,?,?,'pending')"
-  ).run(productId, req.user.username, rating, clean(b.comment, 1000), "");
+  ).run(
+    productId,
+    req.user.username,
+    rating,
+    clean(b.comment, 1000),
+    ""
+  );
 
-  res.json({ success: true, message: "Avis envoyé. Il sera visible après validation." });
+  res.json({
+    success: true,
+    message: "Avis envoyé. Il sera visible après validation."
+  });
 });
 
 app.get("/api/admin/reviews", adminOnly, (_req, res) => {
-  res.json(db.prepare("SELECT * FROM reviews ORDER BY created_at DESC").all());
+  res.json(
+    db.prepare("SELECT * FROM reviews ORDER BY created_at DESC").all()
+  );
 });
 
 app.patch("/api/admin/reviews/:id", adminOnly, (req, res) => {
   const status = req.body.status;
 
   if (!["approved", "rejected"].includes(status)) {
-    return res.status(400).json({ error: "Statut invalide." });
+    return res.status(400).json({
+      error: "Statut invalide."
+    });
   }
 
-  db.prepare("UPDATE reviews SET status=? WHERE id=?")
-    .run(status, Number(req.params.id));
+  const info = db.prepare(
+    "UPDATE reviews SET status=? WHERE id=?"
+  ).run(status, Number(req.params.id));
+
+  if (!info.changes) {
+    return res.status(404).json({
+      error: "Avis introuvable."
+    });
+  }
 
   res.json({ success: true });
 });
@@ -859,7 +1007,10 @@ app.get("/api/product-image", async (req, res) => {
       });
     }
 
-    res.json({ success: true, image });
+    res.json({
+      success: true,
+      image
+    });
   } catch {
     res.status(502).json({
       error: "La récupération de l'image a échoué."
@@ -887,7 +1038,9 @@ app.get("/api/qc", async (req, res) => {
     const data = await repsApi("qc", url);
     res.json(data);
   } catch {
-    res.status(502).json({ error: "Impossible de contacter RepsAPI." });
+    res.status(502).json({
+      error: "Impossible de contacter RepsAPI."
+    });
   }
 });
 
@@ -909,13 +1062,16 @@ app.get("/api/lookup", async (req, res) => {
 
   try {
     const data = await repsApi("lookup", url);
+
     res.json({
       success: true,
       ...parseLookupData(data),
       raw: data
     });
   } catch {
-    res.status(502).json({ error: "Impossible de contacter RepsAPI." });
+    res.status(502).json({
+      error: "Impossible de contacter RepsAPI."
+    });
   }
 });
 
@@ -924,7 +1080,9 @@ app.get("/api/store-products", adminOnly, async (req, res) => {
   const storeUrl = String(req.query.url || "");
 
   if (!isWeidianUrl(storeUrl)) {
-    return res.status(400).json({ error: "Lien Weidian invalide." });
+    return res.status(400).json({
+      error: "Lien Weidian invalide."
+    });
   }
 
   let parsedUrl;
@@ -932,7 +1090,9 @@ app.get("/api/store-products", adminOnly, async (req, res) => {
   try {
     parsedUrl = new URL(storeUrl);
   } catch {
-    return res.status(400).json({ error: "Adresse de boutique invalide." });
+    return res.status(400).json({
+      error: "Adresse de boutique invalide."
+    });
   }
 
   const userId = parsedUrl.searchParams.get("userid");
@@ -957,8 +1117,6 @@ app.get("/api/store-products", adminOnly, async (req, res) => {
       "https://weidian.com/item.html?itemID=" + encodeURIComponent(id)
     );
 
-    // Trois produits maximum traités en même temps.
-    // Les données sont renvoyées pour vérification avant leur sauvegarde.
     const products = await mapLimit(urls, 3, async productUrl => {
       return await enrichWeidianProduct(productUrl);
     });
@@ -980,16 +1138,217 @@ app.get("/api/store-products", adminOnly, async (req, res) => {
   }
 });
 
+// IMPORT D'UNE FICHE PRODUIT CHINAGRAILS
+function decodeHtml(value) {
+  return String(value || "")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&nbsp;/gi, " ")
+    .trim();
+}
+
+function getChinaGrailsMeta(html, key) {
+  const tags = html.match(/<meta\b[^>]*>/gi) || [];
+
+  for (const tag of tags) {
+    const keyMatch = tag.match(
+      /\b(?:property|name)\s*=\s*["']([^"']+)["']/i
+    );
+
+    const contentMatch = tag.match(
+      /\bcontent\s*=\s*["']([^"']*)["']/i
+    );
+
+    if (
+      keyMatch &&
+      contentMatch &&
+      keyMatch[1].toLowerCase() === key.toLowerCase()
+    ) {
+      return decodeHtml(contentMatch[1]);
+    }
+  }
+
+  return "";
+}
+
+function extractChinaGrailsImages(html, pageUrl) {
+  const found = new Set();
+
+  const patterns = [
+    /<meta\b[^>]*>/gi,
+    /<img\b[^>]*>/gi
+  ];
+
+  for (const pattern of patterns) {
+    const tags = html.match(pattern) || [];
+
+    for (const tag of tags) {
+      const isMeta = /^<meta/i.test(tag);
+
+      const match = isMeta
+        ? tag.match(/\bcontent\s*=\s*["']([^"']+)["']/i)
+        : tag.match(/\b(?:src|data-src)\s*=\s*["']([^"']+)["']/i);
+
+      if (!match) continue;
+
+      if (
+        isMeta &&
+        !/(og:image|twitter:image)/i.test(tag)
+      ) {
+        continue;
+      }
+
+      try {
+        const image = new URL(decodeHtml(match[1]), pageUrl);
+
+        if (
+          image.protocol === "https:" &&
+          !/logo|icon|avatar/i.test(image.pathname)
+        ) {
+          found.add(image.toString());
+        }
+      } catch {}
+    }
+  }
+
+  return [...found].slice(0, 30);
+}
+
+app.get("/api/chinagrails-import", adminOnly, async (req, res) => {
+  const url = String(req.query.url || "").trim();
+
+  if (!isChinaGrailsUrl(url)) {
+    return res.status(400).json({
+      error: "Entre un lien HTTPS valide provenant de chinagrails.com."
+    });
+  }
+
+  try {
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(15000),
+      redirect: "error",
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml"
+      }
+    });
+
+    if (!response.ok) {
+      throw new Error("ChinaGrails n'a pas répondu correctement.");
+    }
+
+    const contentType = response.headers.get("content-type") || "";
+
+    if (!contentType.includes("text/html")) {
+      throw new Error("La page reçue ne contient pas de HTML.");
+    }
+
+    const html = (await response.text()).slice(0, 5000000);
+
+    const title =
+      getChinaGrailsMeta(html, "og:title") ||
+      getChinaGrailsMeta(html, "twitter:title") ||
+      decodeHtml(
+        (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || ""
+      );
+
+    const description =
+      getChinaGrailsMeta(html, "og:description") ||
+      getChinaGrailsMeta(html, "description");
+
+    const images = extractChinaGrailsImages(html, url);
+
+    const image =
+      getChinaGrailsMeta(html, "og:image") ||
+      getChinaGrailsMeta(html, "twitter:image") ||
+      images[0] ||
+      "";
+
+    let safeImage = "";
+
+    try {
+      const parsedImage = new URL(image, url);
+
+      if (parsedImage.protocol === "https:") {
+        safeImage = parsedImage.toString();
+      }
+    } catch {}
+
+    const priceMatch = html.match(
+      /(?:€|EUR|CNY|¥)\s*([0-9]+(?:[.,][0-9]{1,2})?)|([0-9]+(?:[.,][0-9]{1,2})?)\s*(?:€|EUR|CNY|¥)/i
+    );
+
+    const price = priceMatch
+      ? (priceMatch[1] || priceMatch[2]).replace(",", ".")
+      : "";
+
+    const weightMatch = html.match(
+      /(?:weight|poids)\s*[:：]?\s*([0-9]+(?:[.,][0-9]+)?)\s*(g|grammes?|kg)\b/i
+    );
+
+    let weight_g = null;
+
+    if (weightMatch) {
+      const amount = Number(weightMatch[1].replace(",", "."));
+
+      if (Number.isFinite(amount) && amount > 0) {
+        weight_g = weightMatch[2].toLowerCase().startsWith("kg")
+          ? amount * 1000
+          : amount;
+      }
+    }
+
+    if (!title && !safeImage && !description && !price && !images.length) {
+      return res.status(422).json({
+        error: "Aucune information produit exploitable trouvée sur cette fiche."
+      });
+    }
+
+    res.json({
+      success: true,
+      product: {
+        title: title.slice(0, 120),
+        category: "Autre",
+        price,
+        image: safeImage,
+        product_url: url,
+        description: description.slice(0, 3000),
+        qc_images: images.filter(item => item !== safeImage),
+        weight_g,
+        weight_source: weight_g === null ? "" : "manual"
+      }
+    });
+  } catch (error) {
+    console.error("Erreur import ChinaGrails:", error.message);
+
+    res.status(502).json({
+      error: "Impossible de lire cette fiche ChinaGrails. Le site peut bloquer la récupération automatique."
+    });
+  }
+});
+
+// Fichiers envoyés
 app.use("/uploads", express.static(uploadDir));
 
+// Page administrateur protégée
 app.get("/admin.html", (req, res) => {
   try {
     const token = req.cookies.yexio_admin;
-    const payload = token && jwt.verify(token, process.env.JWT_SECRET);
-    const user = payload &&
-      db.prepare("SELECT id,role FROM users WHERE id=?").get(payload.userId);
 
-    if (!user || user.role !== "admin") return res.redirect("/");
+    const payload = token
+      ? jwt.verify(token, process.env.JWT_SECRET)
+      : null;
+
+    const user = payload &&
+      db.prepare("SELECT id,role FROM users WHERE id=?")
+        .get(payload.userId);
+
+    if (!user || user.role !== "admin") {
+      return res.redirect("/");
+    }
 
     return res.sendFile(path.join(root, "admin.html"));
   } catch {
@@ -997,10 +1356,14 @@ app.get("/admin.html", (req, res) => {
   }
 });
 
+// Fichiers du site
 app.use(express.static(root, { index: false }));
 
-app.get("*", (_req, res) => res.sendFile(path.join(root, "index.html")));
+app.get("*", (_req, res) => {
+  res.sendFile(path.join(root, "index.html"));
+});
 
+// Démarrage du serveur
 const port = process.env.PORT || 3000;
 
 app.listen(port, () => {
