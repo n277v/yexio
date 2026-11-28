@@ -402,6 +402,7 @@ const Yexio = (() => {
     }
   }
 
+  // Catalogue : prend aussi en compte la catégorie passée dans l'URL.
   async function catalog() {
     const target = document.getElementById("page-list");
     const filter = document.getElementById("category-filter");
@@ -409,14 +410,41 @@ const Yexio = (() => {
     if (!target) return;
 
     try {
-      const [all,cats] = await Promise.all([
+      const [all, catsData] = await Promise.all([
         products(),
         api("/api/categories")
       ]);
 
+      // Accepte les deux formats : tableau de textes ou objet avec categories.
+      const cats = Array.isArray(catsData)
+        ? catsData
+        : Array.isArray(catsData?.categories)
+          ? catsData.categories
+          : [];
+
+      const categoryNames = cats
+        .map(c => typeof c === "string" ? c : c?.name || c?.category || "")
+        .filter(Boolean);
+
+      // Récupère la catégorie cliquée depuis la page d'accueil.
+      const params = new URLSearchParams(window.location.search);
+      const requestedCategory = params.get("category") || "";
+
       if (filter) {
-        filter.innerHTML = '<option value="">Toutes les catégories</option>' +
-          cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+        filter.innerHTML =
+          '<option value="">Toutes les catégories</option>' +
+          categoryNames.map(c =>
+            `<option value="${esc(c)}">${esc(c)}</option>`
+          ).join("");
+
+        // Sélectionne la catégorie demandée, sans tenir compte des majuscules.
+        const matchingCategory = categoryNames.find(c =>
+          c.toLowerCase() === requestedCategory.trim().toLowerCase()
+        );
+
+        if (matchingCategory) {
+          filter.value = matchingCategory;
+        }
       }
 
       const draw = () => {
@@ -431,17 +459,25 @@ const Yexio = (() => {
             p.agent
           ].join(" ").toLowerCase();
 
-          return (!c || p.category === c) &&
-            (!q || searchable.includes(q));
+          const sameCategory = !c ||
+            String(p.category || "").toLowerCase() === c.toLowerCase();
+
+          return sameCategory && (!q || searchable.includes(q));
         });
 
         target.innerHTML = arr.map(card).join("") ||
-          '<p class="empty">Aucun résultat dans cette catégorie.</p>';
+          '<p class="empty">Aucun article dans cette catégorie.</p>';
       };
 
       if (filter) filter.onchange = draw;
       if (search) search.oninput = draw;
+
       draw();
+
+      // Permet de revenir à toutes les catégories via le menu.
+      if (filter && requestedCategory && !filter.value) {
+        filter.value = "";
+      }
     } catch (e) {
       target.textContent = e.message;
     }
@@ -655,7 +691,7 @@ const Yexio = (() => {
     return [...found];
   }
 
-  // La route /api/lookup renvoie déjà price et weight_g à la racine.
+  // La route /api/lookup renvoie les prix et le poids.
   function extractLookupInfo(data) {
     const toNumber = value => {
       if (value === null || value === undefined || value === "") return null;
@@ -666,7 +702,6 @@ const Yexio = (() => {
     let price = toNumber(data?.price);
     let weight = toNumber(data?.weight_g);
 
-    // Compatibilité si le fournisseur renvoie une structure différente.
     if (price === null || weight === null) {
       function visit(value, depth = 0) {
         if (!value || typeof value !== "object" || depth > 6) return;
@@ -746,7 +781,6 @@ const Yexio = (() => {
       if (lookupResult.status === "fulfilled") {
         details = extractLookupInfo(lookupResult.value);
 
-        // On remplit les champs qui seront envoyés lors de l'enregistrement.
         if (details.price !== null) {
           setProductField(form, "price", String(details.price) + " €");
         }
@@ -1127,7 +1161,6 @@ const Yexio = (() => {
       const id = form.elements.id?.value;
       delete data.id;
 
-      // Ne pas remplacer un prix ou un poids existant par une valeur vide.
       if (!data.price) delete data.price;
       if (!data.weight_g) delete data.weight_g;
       if (!data.weight_source) delete data.weight_source;
