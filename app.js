@@ -1,6 +1,7 @@
 
 const Yexio = (() => {
   const CATS = ["Pull","Chaussure","T-shirt","Short","Pantalon","Casquette","Montre","Électronique","Doudoune","Veste","Accessoire","Autre"];
+
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({
     "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
   }[c]));
@@ -16,6 +17,7 @@ const Yexio = (() => {
         ...(opts.headers || {})
       }
     });
+
     const d = await r.json().catch(() => ({error:"Réponse serveur invalide."}));
     if (!r.ok) throw new Error(d.error || "Erreur serveur.");
     return d;
@@ -28,46 +30,116 @@ const Yexio = (() => {
 
   function selectedAgent() {
     const saved = localStorage.getItem("yexio_agent");
-    return agentsCache.find(a => String(a.id) === saved || a.name === saved) || null;
+    return agentsCache.find(a =>
+      String(a.id) === saved || a.name === saved
+    ) || null;
   }
 
   function productLink(p) {
-    const agent = selectedAgent() ||
-      agentsCache.find(a => a.name === p.agent);
+    const agent = selectedAgent() || agentsCache.find(a => a.name === p.agent);
 
     if (!agent?.url_template || !p.product_url) return p.product_url || "";
 
-    const match = p.product_url.match(/(?:item\.html\?id=|\/item\/|\/product\/|weidian\.com\/item\.html\?itemID=)(\d+)/i)
-      || p.product_url.match(/(\d{6,})/);
+    const match = p.product_url.match(
+      /(?:item\.html\?id=|\/item\/|\/product\/|weidian\.com\/item\.html\?itemID=)(\d+)/i
+    ) || p.product_url.match(/(\d{6,})/);
 
     if (!match) return p.product_url;
 
     return agent.url_template.replace("{id}", match[1]);
   }
 
-  const card = p => `
-    <a class="card product-card" href="produit.html?id=${encodeURIComponent(p.id)}">
-      ${p.image
-        ? `<img src="${esc(p.image)}" alt="${esc(p.title)}">`
-        : '<div class="card-art"><span>Y</span></div>'}
-      <div class="card-body">
-        <div class="card-meta">${esc(p.category)}</div>
-        <h3>${esc(p.title)}</h3>
-        <p>${esc(p.description || "Découvre cet article.")}</p>
-        <div class="card-bottom">
-          <small>${esc(p.agent || "YEXIO")}</small>
-          <b>${esc(p.price || "Voir la fiche")}</b>
+  function card(p) {
+    return `
+      <a class="card product-card" href="produit.html?id=${encodeURIComponent(p.id)}">
+        ${p.image
+          ? `<img src="${esc(p.image)}" alt="${esc(p.title)}">`
+          : '<div class="card-art"><span>Y</span></div>'}
+        <div class="card-body">
+          <div class="card-meta">${esc(p.category)}</div>
+          <h3>${esc(p.title)}</h3>
+          <p>${esc(p.description || "Découvre cet article.")}</p>
+          <div class="card-bottom">
+            <small>${esc(p.agent || "YEXIO")}</small>
+            <b>${esc(p.price || "Voir la fiche")}</b>
+          </div>
         </div>
-      </div>
-    </a>`;
+      </a>`;
+  }
 
   async function products() {
     return api("/api/products");
   }
 
-  // Inscription et connexion accessibles depuis l'accueil
+  // Gestion de la devise choisie par le visiteur.
+  function setupCurrency() {
+    const selector = document.getElementById("currency-selector");
+    if (!selector) return;
+
+    const saved = localStorage.getItem("yexio_currency") || "EUR";
+    selector.value = saved;
+
+    selector.addEventListener("change", () => {
+      const currency = selector.value === "CNY" ? "CNY" : "EUR";
+      localStorage.setItem("yexio_currency", currency);
+      document.dispatchEvent(new CustomEvent("yexio:currencychange", {
+        detail:{currency}
+      }));
+    });
+  }
+
+  // Ouvre le choix d'agent et permet de le modifier depuis l'en-tête.
+  function setupAgentChoice() {
+    const screen = document.getElementById("agent-screen");
+    const label = document.getElementById("agent-label");
+    const changeButton = document.getElementById("change-agent");
+    const options = document.getElementById("agent-options");
+
+    const updateLabel = () => {
+      const agent = selectedAgent();
+      if (label) label.textContent = agent ? "Agent : " + agent.name : "Agent : —";
+    };
+
+    const drawOptions = () => {
+      if (!options) return;
+
+      options.innerHTML = agentsCache.map(a => `
+        <button class="btn agent-choice" type="button"
+          data-agent-id="${esc(a.id)}"
+          style="display:block;width:100%;margin:10px 0;">
+          ${esc(a.name)}
+        </button>
+      `).join("") || '<p class="empty">Aucun agent disponible pour le moment.</p>';
+
+      options.querySelectorAll("[data-agent-id]").forEach(button => {
+        button.addEventListener("click", () => {
+          localStorage.setItem("yexio_agent", button.dataset.agentId);
+          screen?.classList.remove("show");
+          updateLabel();
+        });
+      });
+    };
+
+    drawOptions();
+    updateLabel();
+
+    if (!selectedAgent() && screen) screen.classList.add("show");
+
+    changeButton?.addEventListener("click", () => {
+      drawOptions();
+      screen?.classList.add("show");
+    });
+
+    return {drawOptions,updateLabel};
+  }
+
+  // Ne crée pas une deuxième interface si index.html possède déjà son propre compte.
   function addAccountAccess() {
-    if (document.getElementById("yexio-account-open")) return;
+    if (
+      document.getElementById("account-modal") ||
+      document.getElementById("yexio-account-open") ||
+      document.getElementById("register-button")
+    ) return;
 
     const header = document.querySelector("header");
     if (!header) return;
@@ -77,7 +149,6 @@ const Yexio = (() => {
     button.className = "btn btn-secondary";
     button.type = "button";
     button.textContent = "Créer un compte";
-    button.style.marginLeft = "10px";
 
     const nav = header.querySelector("nav") || header;
     nav.appendChild(button);
@@ -109,7 +180,8 @@ const Yexio = (() => {
     const message = modal.querySelector("#yexio-account-message");
 
     button.onclick = () => modal.classList.add("show");
-    modal.querySelector("#yexio-account-close").onclick = () => modal.classList.remove("show");
+    modal.querySelector("#yexio-account-close").onclick =
+      () => modal.classList.remove("show");
 
     form.onsubmit = async e => {
       e.preventDefault();
@@ -168,7 +240,7 @@ const Yexio = (() => {
         modal.querySelector("#yexio-register").hidden = true;
         modal.querySelector("#yexio-logout").hidden = false;
       } catch {
-        // Visiteur non connecté
+        // Visiteur non connecté.
       }
     }
 
@@ -177,54 +249,23 @@ const Yexio = (() => {
 
   async function home() {
     try {
-      const [items] = await Promise.all([products(), getAgents()]);
+      const [items] = await Promise.all([products(),getAgents()]);
 
       const popular = document.getElementById("popular-list");
       const newest = document.getElementById("new-list");
 
-      if (popular) popular.innerHTML =
-        items.slice(0,3).map(card).join("") ||
-        '<p class="empty">Le catalogue arrive bientôt.</p>';
-
-      if (newest) newest.innerHTML =
-        [...items].reverse().slice(0,3).map(card).join("") ||
-        '<p class="empty">Aucun article pour le moment.</p>';
-
-      // Choix dynamique des agents
-      const screen = document.getElementById("agent-screen");
-      const label = document.getElementById("agent-label");
-
-      if (screen) {
-        const saved = localStorage.getItem("yexio_agent");
-        screen.innerHTML = `
-          <div class="panel" style="width:min(480px,92vw);margin:auto;padding:25px;">
-            <h2>Choisis ton agent</h2>
-            <p>Sélectionne l'agent que tu souhaites utiliser.</p>
-            <div id="yexio-agent-options"></div>
-          </div>`;
-
-        const options = screen.querySelector("#yexio-agent-options");
-
-        options.innerHTML = agentsCache.map(a => `
-          <button class="btn agent-choice" type="button"
-            data-agent-id="${esc(a.id)}"
-            style="display:block;width:100%;margin:10px 0;">
-            ${esc(a.name)}
-          </button>`).join("") ||
-          '<p>Aucun agent disponible pour le moment.</p>';
-
-        options.querySelectorAll("[data-agent-id]").forEach(b => {
-          b.onclick = () => {
-            localStorage.setItem("yexio_agent", b.dataset.agentId);
-            screen.classList.remove("show");
-            if (label) label.textContent = "Agent : " + b.textContent.trim();
-          };
-        });
-
-        if (!saved || !selectedAgent()) screen.classList.add("show");
-        else if (label) label.textContent = "Agent : " + selectedAgent().name;
+      if (popular) {
+        popular.innerHTML = items.slice(0,3).map(card).join("") ||
+          '<p class="empty">Le catalogue arrive bientôt.</p>';
       }
 
+      if (newest) {
+        newest.innerHTML = [...items].reverse().slice(0,3).map(card).join("") ||
+          '<p class="empty">Aucun article pour le moment.</p>';
+      }
+
+      setupAgentChoice();
+      setupCurrency();
       addAccountAccess();
 
       const search = document.getElementById("search");
@@ -238,10 +279,43 @@ const Yexio = (() => {
         }
       });
 
+      loadHomeOutfits();
     } catch (e) {
       document.getElementById("popular-list")
         ?.insertAdjacentHTML("beforeend", `<p class="empty">${esc(e.message)}</p>`);
     }
+  }
+
+  // Galerie publique des tenues.
+  async function loadHomeOutfits() {
+    const target = document.getElementById("home-outfits");
+    if (!target) return;
+
+    try {
+      const outfits = await api("/api/outfits");
+      target.innerHTML = outfits.slice(0,3).map(outfitCard).join("") ||
+        '<p class="empty">Aucune tenue publiée pour le moment.</p>';
+    } catch {
+      target.innerHTML = '<p class="empty">La galerie Outfits sera bientôt disponible.</p>';
+    }
+  }
+
+  function outfitCard(outfit) {
+    const photos = Array.isArray(outfit.photos)
+      ? outfit.photos
+      : outfit.image ? [outfit.image] : [];
+
+    return `
+      <article class="card outfit-card">
+        ${photos[0]
+          ? `<img src="${esc(photos[0])}" alt="${esc(outfit.title || "Tenue YEXIO")}">`
+          : '<div class="card-art"><span>Y</span></div>'}
+        <div class="card-body">
+          <h3>${esc(outfit.title || "Outfit")}</h3>
+          <p>${esc(outfit.description || "")}</p>
+          ${photos.length > 1 ? `<small>${photos.length} photos</small>` : ""}
+        </div>
+      </article>`;
   }
 
   async function list(type) {
@@ -249,16 +323,18 @@ const Yexio = (() => {
     if (!target) return;
 
     try {
-      const all = await products();
-      const items = type === "outfits" ? [] :
-        type === "new" ? [...all].reverse() : all;
-
       if (type === "outfits") {
-        target.innerHTML = '<p class="empty">La galerie Outfits sera ajoutée dans une prochaine version.</p>';
-      } else {
-        target.innerHTML = items.map(card).join("") ||
-          '<p class="empty">Aucun article pour le moment.</p>';
+        const outfits = await api("/api/outfits");
+        target.innerHTML = outfits.map(outfitCard).join("") ||
+          '<p class="empty">Aucune tenue publiée pour le moment.</p>';
+        return;
       }
+
+      const all = await products();
+      const items = type === "new" ? [...all].reverse() : all;
+
+      target.innerHTML = items.map(card).join("") ||
+        '<p class="empty">Aucun article pour le moment.</p>';
     } catch (e) {
       target.textContent = e.message;
     }
@@ -276,22 +352,25 @@ const Yexio = (() => {
         api("/api/categories")
       ]);
 
-      filter.innerHTML = '<option value="">Toutes les catégories</option>' +
-        cats.map(c => `<option>${esc(c)}</option>`).join("");
+      if (filter) {
+        filter.innerHTML = '<option value="">Toutes les catégories</option>' +
+          cats.map(c => `<option>${esc(c)}</option>`).join("");
+      }
 
       const draw = () => {
         const q = (search?.value || "").toLowerCase();
-        const c = filter.value;
+        const c = filter?.value || "";
         const arr = all.filter(p =>
           (!c || p.category === c) &&
           (p.title + " " + p.description).toLowerCase().includes(q)
         );
+
         target.innerHTML = arr.map(card).join("") ||
           '<p class="empty">Aucun résultat.</p>';
       };
 
-      filter.onchange = draw;
-      search?.addEventListener("input", draw);
+      if (filter) filter.onchange = draw;
+      search?.addEventListener("input",draw);
       draw();
     } catch (e) {
       target.textContent = e.message;
@@ -322,8 +401,6 @@ const Yexio = (() => {
             <h2>${esc(p.price || "Prix non renseigné")}</h2>
             <p>${esc(p.description)}</p>
             <p><b>Agent sélectionné :</b> ${esc(selectedAgent()?.name || p.agent || "—")}</p>
-            <p><b>Tailles :</b> ${esc(p.sizes || "—")}</p>
-            <p><b>Couleurs :</b> ${esc(p.colors || "—")}</p>
             ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Voir le produit chez mon agent ↗</a>` : ""}
           </div>
         </div>
@@ -331,7 +408,9 @@ const Yexio = (() => {
         <section class="section">
           <h2>Photos QC</h2>
           <div class="qc-grid">
-            ${(p.qc_images || []).map(u => `<img src="${esc(u)}" alt="Photo QC">`).join("") ||
+            ${(p.qc_images || []).map(u =>
+              `<img src="${esc(u)}" alt="Photo QC" loading="lazy">`
+            ).join("") ||
               '<p class="muted">Aucune photo QC pour le moment.</p>'}
           </div>
         </section>
@@ -339,9 +418,9 @@ const Yexio = (() => {
         <section class="section">
           <h2>Avis des visiteurs</h2>
           <div class="review-list">
-            ${p.reviews.map(r => `
+            ${(p.reviews || []).map(r => `
               <article class="panel">
-                <b>${esc(r.author)}</b> · ${"★".repeat(r.rating)}
+                <b>${esc(r.author)}</b> · ${"★".repeat(Number(r.rating) || 0)}
                 <p>${esc(r.comment)}</p>
               </article>`).join("") ||
               '<p class="muted">Pas encore d’avis validé.</p>'}
@@ -440,7 +519,7 @@ const Yexio = (() => {
 
       document.getElementById("user-logout").onclick = async () => {
         try {
-          await api("/api/user/logout", {method:"POST"});
+          await api("/api/user/logout",{method:"POST"});
           location.reload();
         } catch (err) {
           accountMessage.textContent = err.message;
@@ -453,8 +532,9 @@ const Yexio = (() => {
         e.preventDefault();
         const b = Object.fromEntries(new FormData(e.target).entries());
         b.product_id = id;
+
         try {
-          const d = await api("/api/reviews", {
+          const d = await api("/api/reviews",{
             method:"POST",
             body:JSON.stringify(b)
           });
@@ -464,9 +544,177 @@ const Yexio = (() => {
           document.getElementById("review-message").textContent = err.message;
         }
       };
-
     } catch (e) {
       root.innerHTML = `<p class="empty">${esc(e.message)}</p>`;
+    }
+  }
+
+  // Récupération des URL d'images dans les réponses QC.
+  function extractPhotoUrls(data) {
+    const found = new Set();
+    const seen = new Set();
+
+    function visit(value, depth = 0) {
+      if (!value || depth > 7) return;
+      if (typeof value === "string") {
+        if (/^https?:\/\/.+\.(jpg|jpeg|png|webp)(\?.*)?$/i.test(value)) {
+          found.add(value);
+        }
+        return;
+      }
+      if (typeof value !== "object" || seen.has(value)) return;
+      seen.add(value);
+
+      if (Array.isArray(value)) {
+        value.forEach(v => visit(v,depth + 1));
+        return;
+      }
+
+      for (const [key,v] of Object.entries(value)) {
+        if (typeof v === "string" &&
+          /image|photo|picture|img|url/i.test(key) &&
+          /^https?:\/\//i.test(v)) {
+          found.add(v);
+        } else {
+          visit(v,depth + 1);
+        }
+      }
+    }
+
+    visit(data);
+    return [...found];
+  }
+
+  function extractLookupInfo(data) {
+    const result = {price:null,weight:null};
+
+    function visit(value,depth = 0) {
+      if (!value || typeof value !== "object" || depth > 6) return;
+      if (Array.isArray(value)) {
+        value.forEach(v => visit(v,depth + 1));
+        return;
+      }
+
+      for (const [key,v] of Object.entries(value)) {
+        const k = key.toLowerCase();
+
+        if (result.price == null && /price|yuan|cny/.test(k) &&
+          (typeof v === "number" || (typeof v === "string" && /^\d+([.,]\d+)?$/.test(v)))) {
+          result.price = String(v);
+        }
+
+        if (result.weight == null && /weight|gram|grams|weight_g/.test(k) &&
+          (typeof v === "number" || (typeof v === "string" && /^\d+([.,]\d+)?$/.test(v)))) {
+          result.weight = String(v);
+        }
+
+        if (v && typeof v === "object") visit(v,depth + 1);
+      }
+    }
+
+    visit(data);
+    return result;
+  }
+
+  // Recherche QC et informations produit dans les routes du serveur.
+  async function findQC() {
+    const button = document.getElementById("find-qc");
+    const form = document.getElementById("product-form");
+    const message = document.getElementById("qc-message");
+    const grid = document.getElementById("qc-photo-grid");
+    const info = document.getElementById("qc-info");
+    const priceOutput = document.getElementById("qc-price");
+    const weightOutput = document.getElementById("qc-weight");
+
+    if (!button || !form) return;
+
+    const url = form.elements.product_url?.value.trim();
+    if (!url || !/^https:\/\/(www\.)?weidian\.com\//i.test(url)) {
+      if (message) message.textContent = "Entre d'abord un lien Weidian valide en HTTPS.";
+      return;
+    }
+
+    button.disabled = true;
+    button.textContent = "Recherche en cours…";
+    if (message) message.textContent = "Recherche des photos QC et des informations…";
+    if (grid) grid.innerHTML = "";
+    if (info) info.hidden = true;
+
+    try {
+      const [qcResult,lookupResult] = await Promise.allSettled([
+        api("/api/qc?url=" + encodeURIComponent(url)),
+        api("/api/lookup?url=" + encodeURIComponent(url))
+      ]);
+
+      let photos = [];
+      let details = {price:null,weight:null};
+      const errors = [];
+
+      if (qcResult.status === "fulfilled") {
+        photos = extractPhotoUrls(qcResult.value);
+      } else {
+        errors.push("Photos QC : " + qcResult.reason.message);
+      }
+
+      if (lookupResult.status === "fulfilled") {
+        details = extractLookupInfo(lookupResult.value);
+      } else {
+        errors.push("Prix/poids : " + lookupResult.reason.message);
+      }
+
+      if (priceOutput) priceOutput.textContent =
+        details.price != null ? details.price + " CNY" : "Non renseigné";
+
+      if (weightOutput) weightOutput.textContent =
+        details.weight != null ? details.weight + " g" : "Non renseigné";
+
+      if (info) info.hidden = false;
+
+      if (grid && photos.length) {
+        grid.innerHTML = photos.map((photo,index) => `
+          <button type="button" class="qc-photo-option" data-qc-photo="${esc(photo)}">
+            <img src="${esc(photo)}" alt="Photo QC ${index + 1}" loading="lazy">
+            <span>Choisir cette photo</span>
+          </button>
+        `).join("");
+
+        grid.querySelectorAll("[data-qc-photo]").forEach(photoButton => {
+          photoButton.addEventListener("click", () => {
+            const selectedUrl = photoButton.dataset.qcPhoto;
+            form.elements.image.value = selectedUrl;
+
+            if (form.elements.qc_images) {
+              const urls = [...grid.querySelectorAll("[data-qc-photo]")]
+                .map(el => el.dataset.qcPhoto);
+              form.elements.qc_images.value = urls.join("\n");
+            }
+
+            grid.querySelectorAll(".qc-photo-option").forEach(el =>
+              el.classList.remove("selected")
+            );
+            photoButton.classList.add("selected");
+
+            const selection = document.getElementById("qc-selection-message");
+            if (selection) selection.textContent = "Photo principale sélectionnée.";
+          });
+        });
+      }
+
+      if (message) {
+        if (photos.length) {
+          message.textContent = errors.length
+            ? "Photos trouvées. Certaines informations n'ont pas pu être récupérées : " + errors.join(" ")
+            : photos.length + " photo(s) QC trouvée(s). Choisis celle qui servira d'image principale.";
+        } else {
+          message.textContent = "Aucune photo QC trouvée. " +
+            (errors.length ? errors.join(" ") : "Tu peux continuer sans photo.");
+        }
+      }
+    } catch (err) {
+      if (message) message.textContent = err.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Rechercher les photos QC";
     }
   }
 
@@ -476,101 +724,94 @@ const Yexio = (() => {
     const msg = document.getElementById("admin-message");
     const say = t => { if (msg) msg.textContent = t; };
 
-    // Ajoute les champs manquants pour créer un agent
-    const newAgent = document.getElementById("new-agent");
-    if (newAgent && !document.getElementById("new-agent-template")) {
-      const template = document.createElement("input");
-      template.id = "new-agent-template";
-      template.placeholder = "Lien modèle avec {id}";
-      template.type = "url";
-      newAgent.insertAdjacentElement("afterend", template);
-
-      const coupon = document.createElement("input");
-      coupon.id = "new-agent-coupon";
-      coupon.placeholder = "Lien du coupon";
-      coupon.type = "url";
-      template.insertAdjacentElement("afterend", coupon);
-    }
-
     async function show() {
       await api("/api/admin/check");
       if (login) login.hidden = true;
       if (editor) editor.hidden = false;
-      await loadAgents();
-      await loadProducts();
-      await loadReviews();
+
+      await Promise.all([
+        loadAgents(),
+        loadProducts(),
+        loadReviews(),
+        loadOutfits()
+      ]);
     }
 
     async function loadAgents() {
       const agents = await getAgents();
-      const select = document.getElementById("agent-select");
       const list = document.getElementById("agent-list");
+      if (!list) return;
 
-      if (select) {
-        select.innerHTML = '<option value="">Aucun</option>' +
-          agents.map(a => `<option value="${esc(a.name)}">${esc(a.name)}</option>`).join("");
-      }
+      list.innerHTML = agents.map(a => `
+        <li>
+          <b>${esc(a.name)}</b>
+          <small>${esc(a.url_template || "Aucun modèle")}</small>
+          <button type="button" data-agent-delete="${esc(a.id)}">Supprimer</button>
+        </li>
+      `).join("") || "Aucun agent.";
 
-      if (list) {
-        list.innerHTML = agents.map(a => `
-          <li>
-            <b>${esc(a.name)}</b>
-            <small>${esc(a.url_template || "Aucun modèle")}</small>
-            <button type="button" data-agent-delete="${esc(a.id)}">Supprimer</button>
-          </li>`).join("") || "Aucun agent.";
-
-        list.querySelectorAll("[data-agent-delete]").forEach(b => {
-          b.onclick = async () => {
-            if (!confirm("Supprimer cet agent ?")) return;
-            try {
-              await api("/api/agents/" + encodeURIComponent(b.dataset.agentDelete), {
-                method:"DELETE"
-              });
-              await loadAgents();
-              say("Agent supprimé.");
-            } catch (e) {
-              say(e.message);
-            }
-          };
-        });
-      }
+      list.querySelectorAll("[data-agent-delete]").forEach(button => {
+        button.onclick = async () => {
+          if (!confirm("Supprimer cet agent ?")) return;
+          try {
+            await api("/api/agents/" + encodeURIComponent(button.dataset.agentDelete), {
+              method:"DELETE"
+            });
+            await loadAgents();
+            say("Agent supprimé.");
+          } catch (e) {
+            say(e.message);
+          }
+        };
+      });
     }
 
     async function loadProducts() {
-      const a = await products();
+      const all = await products();
       const target = document.getElementById("admin-products");
       if (!target) return;
 
-      target.innerHTML = a.map(p => `
+      target.innerHTML = all.map(p => `
         <li>
           ${esc(p.title)} — ${esc(p.category)}
           <button type="button" data-edit="${p.id}">Modifier</button>
           <button type="button" data-delete="${p.id}">Supprimer</button>
-        </li>`).join("") || "Aucun article.";
+        </li>
+      `).join("") || "Aucun article.";
 
-      target.querySelectorAll("[data-delete]").forEach(b => {
-        b.onclick = async () => {
+      target.querySelectorAll("[data-delete]").forEach(button => {
+        button.onclick = async () => {
           if (!confirm("Supprimer cet article ?")) return;
           try {
-            await api("/api/products/" + b.dataset.delete, {method:"DELETE"});
+            await api("/api/products/" + button.dataset.delete,{method:"DELETE"});
             await loadProducts();
+            say("Article supprimé.");
           } catch (e) {
             say(e.message);
           }
         };
       });
 
-      target.querySelectorAll("[data-edit]").forEach(b => {
-        b.onclick = async () => {
+      target.querySelectorAll("[data-edit]").forEach(button => {
+        button.onclick = async () => {
           try {
-            const p = await api("/api/products/" + b.dataset.edit);
-            const f = document.getElementById("product-form");
-            ["title","category","price","agent","product_url","image","description","sizes","colors"]
-              .forEach(k => {
-                if (f.elements[k]) f.elements[k].value = p[k] || "";
-              });
-            f.elements.id.value = p.id;
-            f.elements.qc_images.value = (p.qc_images || []).join("\n");
+            const p = await api("/api/products/" + button.dataset.edit);
+            const form = document.getElementById("product-form");
+
+            ["title","category","product_url","image","description"].forEach(key => {
+              if (form.elements[key]) form.elements[key].value = p[key] || "";
+            });
+
+            if (form.elements.id) form.elements.id.value = p.id;
+            if (form.elements.qc_images) {
+              form.elements.qc_images.value = (p.qc_images || []).join("\n");
+            }
+
+            const selection = document.getElementById("qc-selection-message");
+            if (selection) selection.textContent = p.image
+              ? "Image principale actuelle chargée."
+              : "Aucune image principale sélectionnée.";
+
             window.scrollTo({top:0,behavior:"smooth"});
           } catch (e) {
             say(e.message);
@@ -580,24 +821,25 @@ const Yexio = (() => {
     }
 
     async function loadReviews() {
-      const a = await api("/api/admin/reviews");
+      const all = await api("/api/admin/reviews");
       const target = document.getElementById("admin-reviews");
       if (!target) return;
 
-      target.innerHTML = a.map(r => `
+      target.innerHTML = all.map(r => `
         <li>
           ${esc(r.author)} · ${r.rating}/5 — ${esc(r.comment)} [${esc(r.status)}]
           ${r.status === "pending" ? `
             <button data-review="${r.id}" data-status="approved">Valider</button>
             <button data-review="${r.id}" data-status="rejected">Refuser</button>` : ""}
-        </li>`).join("") || "Aucun avis.";
+        </li>
+      `).join("") || "Aucun avis.";
 
-      target.querySelectorAll("[data-review]").forEach(b => {
-        b.onclick = async () => {
+      target.querySelectorAll("[data-review]").forEach(button => {
+        button.onclick = async () => {
           try {
-            await api("/api/admin/reviews/" + b.dataset.review, {
+            await api("/api/admin/reviews/" + button.dataset.review,{
               method:"PATCH",
-              body:JSON.stringify({status:b.dataset.status})
+              body:JSON.stringify({status:button.dataset.status})
             });
             await loadReviews();
           } catch (e) {
@@ -607,44 +849,147 @@ const Yexio = (() => {
       });
     }
 
+    // Ces routes seront ajoutées dans server.js pour enregistrer les fichiers sur Render.
+    async function loadOutfits() {
+      const target = document.getElementById("admin-outfits");
+      if (!target) return;
+
+      try {
+        const outfits = await api("/api/admin/outfits");
+
+        target.innerHTML = outfits.map(outfit => `
+          <li>
+            <div>
+              <b>${esc(outfit.title)}</b>
+              <p>${esc(outfit.description || "")}</p>
+              <small>${Array.isArray(outfit.photos) ? outfit.photos.length : 0} photo(s)</small>
+            </div>
+            <button type="button" data-outfit-delete="${esc(outfit.id)}">Supprimer</button>
+          </li>
+        `).join("") || "Aucun Outfit publié.";
+
+        target.querySelectorAll("[data-outfit-delete]").forEach(button => {
+          button.onclick = async () => {
+            if (!confirm("Supprimer cet Outfit ?")) return;
+            try {
+              await api("/api/admin/outfits/" + encodeURIComponent(button.dataset.outfitDelete),{
+                method:"DELETE"
+              });
+              await loadOutfits();
+              say("Outfit supprimé.");
+            } catch (e) {
+              say(e.message);
+            }
+          };
+        });
+      } catch (e) {
+        target.textContent = "La gestion des Outfits nécessite encore la route serveur : " + e.message;
+      }
+    }
+
+    // Aperçu local avant l'envoi des photos Outfit.
+    const outfitForm = document.getElementById("outfit-form");
+    const outfitFiles = document.getElementById("outfit-files");
+    const outfitPreview = document.getElementById("outfit-preview");
+
+    outfitFiles?.addEventListener("change", () => {
+      if (!outfitPreview) return;
+      outfitPreview.innerHTML = "";
+
+      [...(outfitFiles.files || [])].forEach(file => {
+        if (!file.type.startsWith("image/")) return;
+
+        const image = document.createElement("img");
+        image.alt = "Aperçu de la photo";
+        image.src = URL.createObjectURL(file);
+        image.onload = () => URL.revokeObjectURL(image.src);
+        outfitPreview.appendChild(image);
+      });
+    });
+
+    outfitForm?.addEventListener("submit", async e => {
+      e.preventDefault();
+
+      const formData = new FormData(outfitForm);
+      const files = outfitFiles?.files || [];
+
+      if (!files.length) {
+        say("Choisis au moins une photo pour cet Outfit.");
+        return;
+      }
+
+      try {
+        await api("/api/admin/outfits",{
+          method:"POST",
+          body:formData
+        });
+
+        outfitForm.reset();
+        if (outfitPreview) outfitPreview.innerHTML = "";
+        await loadOutfits();
+        say("Outfit envoyé.");
+      } catch (err) {
+        say("Enregistrement Outfit impossible pour le moment : " + err.message);
+      }
+    });
+
     try {
       await show();
     } catch (err) {
       say("Accès réservé à un compte administrateur. Connecte-toi depuis le site puis recharge cette page.");
     }
 
+    // Recherche des photos QC.
+    document.getElementById("find-qc")?.addEventListener("click",findQC);
+
     const productForm = document.getElementById("product-form");
-    if (productForm) {
-      productForm.onsubmit = async e => {
-        e.preventDefault();
-        const f = e.target;
-        const b = Object.fromEntries(new FormData(f).entries());
-        b.qc_images = (b.qc_images || "").split(/\n/).map(x => x.trim()).filter(Boolean);
-        delete b.id;
+    productForm?.addEventListener("submit",async e => {
+      e.preventDefault();
 
-        try {
-          const id = f.elements.id.value;
-          await api(id ? "/api/products/" + id : "/api/products", {
-            method:id ? "PUT" : "POST",
-            body:JSON.stringify(b)
-          });
-          f.reset();
-          f.elements.id.value = "";
-          say("Article enregistré.");
-          await loadProducts();
-        } catch (err) {
-          say(err.message);
-        }
-      };
-    }
+      const form = e.target;
+      const data = Object.fromEntries(new FormData(form).entries());
 
-    document.getElementById("add-agent")?.addEventListener("click", async () => {
+      data.qc_images = (data.qc_images || "")
+        .split(/\n/)
+        .map(url => url.trim())
+        .filter(Boolean);
+
+      const id = form.elements.id?.value;
+      delete data.id;
+
       try {
-        const name = document.getElementById("new-agent").value.trim();
-        const url_template = document.getElementById("new-agent-template").value.trim();
-        const coupon_url = document.getElementById("new-agent-coupon").value.trim();
+        await api(id ? "/api/products/" + encodeURIComponent(id) : "/api/products",{
+          method:id ? "PUT" : "POST",
+          body:JSON.stringify(data)
+        });
 
-        await api("/api/agents", {
+        form.reset();
+        if (form.elements.id) form.elements.id.value = "";
+
+        const grid = document.getElementById("qc-photo-grid");
+        const info = document.getElementById("qc-info");
+        const message = document.getElementById("qc-message");
+        const selection = document.getElementById("qc-selection-message");
+
+        if (grid) grid.innerHTML = "";
+        if (info) info.hidden = true;
+        if (message) message.textContent = "";
+        if (selection) selection.textContent = "";
+
+        say("Article enregistré.");
+        await loadProducts();
+      } catch (err) {
+        say(err.message);
+      }
+    });
+
+    document.getElementById("add-agent")?.addEventListener("click",async () => {
+      try {
+        const name = document.getElementById("new-agent")?.value.trim();
+        const url_template = document.getElementById("new-agent-template")?.value.trim();
+        const coupon_url = document.getElementById("new-agent-coupon")?.value.trim();
+
+        await api("/api/agents",{
           method:"POST",
           body:JSON.stringify({name,url_template,coupon_url})
         });
@@ -652,6 +997,7 @@ const Yexio = (() => {
         document.getElementById("new-agent").value = "";
         document.getElementById("new-agent-template").value = "";
         document.getElementById("new-agent-coupon").value = "";
+
         await loadAgents();
         say("Agent ajouté.");
       } catch (e) {
@@ -659,9 +1005,9 @@ const Yexio = (() => {
       }
     });
 
-    document.getElementById("logout")?.addEventListener("click", async () => {
+    document.getElementById("logout")?.addEventListener("click",async () => {
       try {
-        await api("/api/user/logout", {method:"POST"});
+        await api("/api/user/logout",{method:"POST"});
         location.reload();
       } catch (e) {
         say(e.message);
@@ -670,21 +1016,21 @@ const Yexio = (() => {
   }
 
   async function converter() {
-    const b = document.getElementById("convert");
-    if (!b) return;
+    const button = document.getElementById("convert");
+    if (!button) return;
 
-    b.onclick = () => {
-      const v = document.getElementById("url").value.trim();
-      const out = document.getElementById("converted");
+    button.onclick = () => {
+      const value = document.getElementById("url").value.trim();
+      const output = document.getElementById("converted");
 
-      if (!/^https?:\/\//i.test(v)) {
-        out.hidden = false;
-        out.textContent = "Entre un lien valide commençant par https://";
+      if (!/^https?:\/\//i.test(value)) {
+        output.hidden = false;
+        output.textContent = "Entre un lien valide commençant par https://";
         return;
       }
 
-      out.hidden = false;
-      out.textContent = "Lien vérifié : " + v;
+      output.hidden = false;
+      output.textContent = "Lien vérifié : " + value;
     };
   }
 
