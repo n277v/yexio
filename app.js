@@ -23,6 +23,13 @@ const Yexio = (() => {
     return d;
   }
 
+  // Accepte uniquement un tableau d'Outfits.
+  function normalizeOutfits(data) {
+    if (Array.isArray(data)) return data;
+    if (Array.isArray(data?.outfits)) return data.outfits;
+    return [];
+  }
+
   async function getAgents() {
     agentsCache = await api("/api/agents");
     return agentsCache;
@@ -71,7 +78,6 @@ const Yexio = (() => {
     return api("/api/products");
   }
 
-  // Gestion de la devise choisie par le visiteur.
   function setupCurrency() {
     const selector = document.getElementById("currency-selector");
     if (!selector) return;
@@ -88,7 +94,6 @@ const Yexio = (() => {
     });
   }
 
-  // Ouvre le choix d'agent et permet de le modifier depuis l'en-tête.
   function setupAgentChoice() {
     const screen = document.getElementById("agent-screen");
     const label = document.getElementById("agent-label");
@@ -133,7 +138,6 @@ const Yexio = (() => {
     return {drawOptions,updateLabel};
   }
 
-  // Ne crée pas une deuxième interface si index.html possède déjà son propre compte.
   function addAccountAccess() {
     if (
       document.getElementById("account-modal") ||
@@ -279,38 +283,37 @@ const Yexio = (() => {
         }
       });
 
-      loadHomeOutfits();
+      await loadHomeOutfits();
     } catch (e) {
       document.getElementById("popular-list")
         ?.insertAdjacentHTML("beforeend", `<p class="empty">${esc(e.message)}</p>`);
     }
   }
 
-  // Galerie publique des tenues : une photo par Outfit.
+  // Galerie d'accueil : les images sont affichées directement.
   async function loadHomeOutfits() {
     const target = document.getElementById("home-outfits");
     if (!target) return;
 
     try {
-      const outfits = await api("/api/outfits");
-      const safeOutfits = Array.isArray(outfits) ? outfits : [];
-
-      target.innerHTML = safeOutfits.slice(0,3).map(outfitCard).join("") ||
+      const outfits = normalizeOutfits(await api("/api/outfits"));
+      target.innerHTML = outfits.slice(0,3).map(outfitCard).join("") ||
         '<p class="empty">Aucune tenue publiée pour le moment.</p>';
-    } catch {
-      target.innerHTML = '<p class="empty">La galerie Outfits sera bientôt disponible.</p>';
+    } catch (e) {
+      console.error("Chargement galerie Outfits :", e);
+      target.innerHTML = '<p class="empty">Impossible de charger la galerie.</p>';
     }
   }
 
-  // Une photo, sans titre ni description.
+  // Une Outfit ne contient qu'une image : aucun titre, aucune description.
   function outfitCard(outfit) {
     if (!outfit || !outfit.image) return "";
 
     return `
-      <article class="card outfit-card">
+      <article class="outfit-card">
         <img
           src="${esc(outfit.image)}"
-          alt="Outfit YEXIO"
+          alt="Outfit"
           loading="lazy"
         >
       </article>`;
@@ -322,10 +325,8 @@ const Yexio = (() => {
 
     try {
       if (type === "outfits") {
-        const outfits = await api("/api/outfits");
-        const safeOutfits = Array.isArray(outfits) ? outfits : [];
-
-        target.innerHTML = safeOutfits.map(outfitCard).join("") ||
+        const outfits = normalizeOutfits(await api("/api/outfits"));
+        target.innerHTML = outfits.map(outfitCard).join("") ||
           '<p class="empty">Aucune tenue publiée pour le moment.</p>';
         return;
       }
@@ -549,7 +550,6 @@ const Yexio = (() => {
     }
   }
 
-  // Récupération des URL d'images dans les réponses QC.
   function extractPhotoUrls(data) {
     const found = new Set();
     const seen = new Set();
@@ -616,7 +616,6 @@ const Yexio = (() => {
     return result;
   }
 
-  // Recherche QC et informations produit dans les routes du serveur.
   async function findQC() {
     const button = document.getElementById("find-qc");
     const form = document.getElementById("product-form");
@@ -849,40 +848,47 @@ const Yexio = (() => {
       });
     }
 
-    // Gestion des Outfits : une photo par entrée.
+    // Galerie d'administration : uniquement les images.
     async function loadOutfits() {
       const target = document.getElementById("admin-outfits");
       if (!target) return;
 
       try {
-        const outfits = await api("/api/admin/outfits");
-        const safeOutfits = Array.isArray(outfits) ? outfits : [];
+        const outfits = normalizeOutfits(await api("/api/admin/outfits"));
 
-        target.innerHTML = safeOutfits.map(outfit => `
-          <li>
-            <img
-              src="${esc(outfit.image)}"
-              alt="Outfit"
-              style="width:100px;border-radius:10px;"
-              loading="lazy"
-            >
-            <button type="button" data-outfit-delete="${esc(outfit.id)}">
-              Supprimer
-            </button>
-          </li>
-        `).join("") || "Aucun Outfit publié.";
+        target.innerHTML = outfits.map(outfit => {
+          if (!outfit.image) return "";
+
+          return `
+            <li class="admin-outfit-item">
+              <img
+                src="${esc(outfit.image)}"
+                alt="Outfit"
+                loading="lazy"
+                style="width:120px;height:150px;object-fit:cover;border-radius:10px;"
+              >
+              <button type="button" data-outfit-delete="${esc(outfit.id)}">
+                Supprimer
+              </button>
+            </li>
+          `;
+        }).join("") || "Aucun Outfit publié.";
 
         target.querySelectorAll("[data-outfit-delete]").forEach(button => {
           button.onclick = async () => {
             if (!confirm("Supprimer cette photo ?")) return;
 
+            button.disabled = true;
+
             try {
-              await api("/api/admin/outfits/" + encodeURIComponent(button.dataset.outfitDelete),{
+              await api("/api/admin/outfits/" + encodeURIComponent(button.dataset.outfitDelete), {
                 method:"DELETE"
               });
               await loadOutfits();
+              await loadHomeOutfits();
               say("Photo supprimée.");
             } catch (e) {
+              button.disabled = false;
               say(e.message);
             }
           };
@@ -892,25 +898,30 @@ const Yexio = (() => {
       }
     }
 
-    // Aperçu de la photo Outfit avant l'envoi.
+    // Aperçu d'une seule photo avant publication.
     const outfitForm = document.getElementById("outfit-form");
     const outfitFiles = document.getElementById("outfit-files");
     const outfitPreview = document.getElementById("outfit-preview");
 
-    outfitFiles?.addEventListener("change", () => {
-      if (!outfitPreview) return;
+    if (outfitFiles) {
+      outfitFiles.removeAttribute("multiple");
+      outfitFiles.addEventListener("change", () => {
+        if (!outfitPreview) return;
 
-      outfitPreview.innerHTML = "";
-      const file = outfitFiles.files?.[0];
+        outfitPreview.innerHTML = "";
+        const file = outfitFiles.files?.[0];
 
-      if (!file || !file.type.startsWith("image/")) return;
+        if (!file || !file.type.startsWith("image/")) return;
 
-      const image = document.createElement("img");
-      image.alt = "Aperçu de la photo Outfit";
-      image.src = URL.createObjectURL(file);
-      image.onload = () => URL.revokeObjectURL(image.src);
-      outfitPreview.appendChild(image);
-    });
+        const image = document.createElement("img");
+        image.alt = "Aperçu de la photo Outfit";
+        const objectUrl = URL.createObjectURL(file);
+        image.src = objectUrl;
+        image.onload = () => URL.revokeObjectURL(objectUrl);
+        image.onerror = () => URL.revokeObjectURL(objectUrl);
+        outfitPreview.appendChild(image);
+      });
+    }
 
     outfitForm?.addEventListener("submit", async e => {
       e.preventDefault();
@@ -922,16 +933,19 @@ const Yexio = (() => {
         return;
       }
 
-      if (!file.type.startsWith("image/")) {
-        say("Le fichier choisi doit être une image.");
+      if (!["image/jpeg","image/png","image/webp","image/gif"].includes(file.type)) {
+        say("Format accepté : JPG, PNG, WEBP ou GIF.");
         return;
       }
+
+      const submitButton = outfitForm.querySelector('[type="submit"]');
+      if (submitButton) submitButton.disabled = true;
 
       const formData = new FormData();
       formData.append("image", file);
 
       try {
-        await api("/api/admin/outfits",{
+        await api("/api/admin/outfits", {
           method:"POST",
           body:formData
         });
@@ -940,9 +954,13 @@ const Yexio = (() => {
         if (outfitPreview) outfitPreview.innerHTML = "";
 
         await loadOutfits();
+        await loadHomeOutfits();
+
         say("Photo Outfit publiée !");
       } catch (err) {
         say("Impossible de publier la photo : " + err.message);
+      } finally {
+        if (submitButton) submitButton.disabled = false;
       }
     });
 
@@ -952,7 +970,6 @@ const Yexio = (() => {
       say("Accès réservé à un compte administrateur. Connecte-toi depuis le site puis recharge cette page.");
     }
 
-    // Recherche des photos QC.
     document.getElementById("find-qc")?.addEventListener("click",findQC);
 
     const productForm = document.getElementById("product-form");
