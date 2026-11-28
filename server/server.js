@@ -1,4 +1,3 @@
-
 const express = require("express");
 const path = require("path");
 const fs = require("fs");
@@ -67,7 +66,6 @@ CREATE TABLE IF NOT EXISTS users (
 );
 `);
 
-// Migrations
 try {
   db.prepare("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'").run();
 } catch {}
@@ -88,7 +86,6 @@ try {
   db.prepare("ALTER TABLE products ADD COLUMN weight_source TEXT NOT NULL DEFAULT ''").run();
 } catch {}
 
-// Si aucun administrateur n'existe, promouvoir le premier compte.
 if (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role='admin'").get().n === 0) {
   const first = db.prepare("SELECT id FROM users ORDER BY id ASC LIMIT 1").get();
 
@@ -97,10 +94,8 @@ if (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role='admin'").get().n ===
   }
 }
 
-// Supprimer les anciens agents de démonstration.
 db.prepare("DELETE FROM agents WHERE name IN ('Nova','Shadow','Pixel')").run();
 
-// Ajouter Boonbuy uniquement si aucun agent n'existe.
 const agentCount = db.prepare("SELECT COUNT(*) AS total FROM agents").get();
 
 if (agentCount.total === 0) {
@@ -233,6 +228,269 @@ function isWeidianUrl(value) {
   } catch {
     return false;
   }
+}
+
+// Récupère une page Weidian et son HTML.
+async function getWeidianHtml(url, timeout = 12000) {
+  if (!isWeidianUrl(url)) {
+    throw new Error("URL Weidian invalide.");
+  }
+
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(timeout),
+    headers: {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+      "Accept": "text/html,application/xhtml+xml"
+    }
+  });
+
+  if (!response.ok) {
+    throw new Error("Weidian a refusé la requête.");
+  }
+
+  const contentType = response.headers.get("content-type") || "";
+
+  if (!contentType.includes("text/html")) {
+    throw new Error("La page ne contient pas de HTML.");
+  }
+
+  return (await response.text()).slice(0, 5000000);
+}
+
+// Récupère l'image principale depuis les balises Open Graph.
+function extractMainImage(html, pageUrl) {
+  const tags = html.match(/<meta\b[^>]*>/gi) || [];
+
+  for (const tag of tags) {
+    const property = tag.match(
+      /\b(?:property|name)\s*=\s*["'](?:og:image|twitter:image)["']/i
+    );
+
+    if (!property) continue;
+
+    const content = tag.match(/\bcontent\s*=\s*["']([^"']+)["']/i);
+
+    if (!content) continue;
+
+    try {
+      const image = new URL(
+        content[1].replace(/&amp;/g, "&"),
+        pageUrl
+      );
+
+      if (image.protocol === "https:") {
+        return image.toString();
+      }
+    } catch {}
+  }
+
+  return "";
+}
+
+// Récupère les URL d'images dans une réponse RepsAPI.
+function collectImageUrls(data) {
+  const found = new Set();
+
+  function walk(value, parentKey = "") {
+    if (value == null) return;
+
+    if (typeof value === "string") {
+      const matches = value.match(/https?:\/\/[^\s"'<>\\]+/gi) || [];
+
+      for (let url of matches) {
+        url = url.replace(/&amp;/g, "&").replace(/[),]+$/, "");
+
+        try {
+          const parsed = new URL(url);
+
+          if (parsed.protocol !== "https:") continue;
+
+          const imageContext = /image|img|photo|picture|pic|qc|gallery/i.test(parentKey);
+          const imageExtension = /\.(jpg|jpeg|png|webp|gif)(\?|$)/i.test(parsed.pathname);
+          const imagePath = /\/(?:images?|photos?|uploads?|media)\//i.test(parsed.pathname);
+
+          if (imageContext || imageExtension || imagePath) {
+            found.add(parsed.toString());
+          }
+        } catch {}
+      }
+
+      return;
+    }
+
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item, parentKey);
+      return;
+    }
+
+    if (typeof value === "object") {
+      for (const [key, child] of Object.entries(value)) {
+        walk(child, key);
+      }
+    }
+  }
+
+  walk(data);
+
+  return [...found].slice(0, 30);
+}
+
+// Appelle RepsAPI sans exposer la clé au navigateur.
+async function repsApi(endpoint, url) {
+  if (!process.env.REPSAPI_KEY) {
+    throw new Error("REPSAPI_KEY non configurée.");
+  }
+
+  const response = await fetch(
+    "https://repsapi.pl/v1/" + endpoint + "?url=" +
+      encodeURIComponent(url) +
+      (endpoint === "lookup" ? "&currency=EUR" : ""),
+    {
+      signal: AbortSignal.timeout(15000),
+      headers: {
+        Authorization: "Bearer " + process.env.REPSAPI_KEY
+      }
+    }
+  );
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.error || "Erreur RepsAPI.");
+  }
+
+  return data;
+}
+
+// Convertit les données RepsAPI en données utilisables par YEXIO.
+function parseLookupData(data) {
+  const measuredWeight = Number(data?.warehouse?.weight_g);
+  const estimatedWeight = Number(data?.weight_estimate?.grams);
+
+  const weight = Number.isFinite(measuredWeight) && measuredWeight > 0
+    ? measuredWeight
+    : Number.isFinite(estimatedWeight) && estimatedWeight > 0
+      ? estimatedWeight
+      : null;
+
+  const weightSource = weight === null
+    ? ""
+    : measuredWeight > 0
+      ? "measured"
+      : "estimated";
+
+  const priceLow = Number(data?.price?.low);
+  const priceHigh = Number(data?.price?.high);
+  const localPrice = Number(data?.price_local);
+
+  const price = Number.isFinite(localPrice) && localPrice > 0
+    ? localPrice
+    : Number.isFinite(priceLow) && priceLow > 0
+      ? priceLow
+      : Number.isFinite(priceHigh) && priceHigh > 0
+        ? priceHigh
+        : null;
+
+  return {
+    price: price === null ? "" : String(price),
+    weight_g: weight,
+    weight_source: weightSource
+  };
+}
+
+// Limite le nombre de produits traités en même temps.
+async function mapLimit(items, limit, callback) {
+  const results = new Array(items.length);
+  let nextIndex = 0;
+
+  async function worker() {
+    while (true) {
+      const index = nextIndex++;
+
+      if (index >= items.length) return;
+
+      try {
+        results[index] = await callback(items[index], index);
+      } catch {
+        results[index] = null;
+      }
+    }
+  }
+
+  const workers = Array.from(
+    { length: Math.min(limit, items.length) },
+    () => worker()
+  );
+
+  await Promise.all(workers);
+
+  return results;
+}
+
+// Découvre les identifiants des produits dans le HTML de la boutique.
+function extractWeidianProductIds(html) {
+  const ids = new Set();
+
+  const patterns = [
+    /["']?(?:itemId|item_id|itemID)["']?\s*:\s*["']?(\d{6,})/gi,
+    /item\.html\?[^"'<>]*?itemID=(\d{6,})/gi,
+    /itemID%3D(\d{6,})/gi
+  ];
+
+  for (const pattern of patterns) {
+    let match;
+
+    while ((match = pattern.exec(html)) !== null) {
+      ids.add(match[1]);
+    }
+  }
+
+  return [...ids].slice(0, 50);
+}
+
+// Récupère toutes les données d'un article.
+async function enrichWeidianProduct(productUrl) {
+  const result = {
+    title: "",
+    category: "Autre",
+    price: "",
+    image: "",
+    product_url: productUrl,
+    qc_images: [],
+    weight_g: null,
+    weight_source: ""
+  };
+
+  const tasks = await Promise.allSettled([
+    (async () => {
+      const html = await getWeidianHtml(productUrl, 12000);
+      return extractMainImage(html, productUrl);
+    })(),
+
+    (async () => {
+      const data = await repsApi("qc", productUrl);
+      return collectImageUrls(data);
+    })(),
+
+    (async () => {
+      const data = await repsApi("lookup", productUrl);
+      return parseLookupData(data);
+    })()
+  ]);
+
+  if (tasks[0].status === "fulfilled") {
+    result.image = tasks[0].value || "";
+  }
+
+  if (tasks[1].status === "fulfilled") {
+    result.qc_images = tasks[1].value || [];
+  }
+
+  if (tasks[2].status === "fulfilled") {
+    Object.assign(result, tasks[2].value);
+  }
+
+  return result;
 }
 
 app.get("/api/status", (_req, res) => {
@@ -581,7 +839,7 @@ app.patch("/api/admin/reviews/:id", adminOnly, (req, res) => {
   res.json({ success: true });
 });
 
-// Récupération automatique de la première image Weidian
+// Récupération de l'image principale Weidian
 app.get("/api/product-image", async (req, res) => {
   const url = String(req.query.url || "");
 
@@ -592,72 +850,8 @@ app.get("/api/product-image", async (req, res) => {
   }
 
   try {
-    let currentUrl = url;
-    let response;
-
-    for (let i = 0; i < 4; i++) {
-      response = await fetch(currentUrl, {
-        redirect: "manual",
-        signal: AbortSignal.timeout(10000),
-        headers: {
-          "User-Agent": "Mozilla/5.0 (compatible; YEXIO/1.0)",
-          "Accept": "text/html"
-        }
-      });
-
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get("location");
-        if (!location) break;
-
-        const nextUrl = new URL(location, currentUrl).toString();
-
-        if (!isWeidianUrl(nextUrl)) {
-          return res.status(400).json({
-            error: "Redirection vers un site non autorisé."
-          });
-        }
-
-        currentUrl = nextUrl;
-        continue;
-      }
-
-      break;
-    }
-
-    if (!response || !response.ok) {
-      return res.status(502).json({
-        error: "Impossible de lire la page Weidian."
-      });
-    }
-
-    const contentType = response.headers.get("content-type") || "";
-
-    if (!contentType.includes("text/html")) {
-      return res.status(502).json({
-        error: "La page Weidian ne contient pas de HTML lisible."
-      });
-    }
-
-    const html = (await response.text()).slice(0, 3000000);
-    const tags = html.match(/<meta\b[^>]*>/gi) || [];
-    let image = "";
-
-    for (const tag of tags) {
-      const property = tag.match(
-        /\b(?:property|name)\s*=\s*["'](?:og:image|twitter:image)["']/i
-      );
-
-      if (!property) continue;
-
-      const content = tag.match(/\bcontent\s*=\s*["']([^"']+)["']/i);
-
-      if (content) {
-        image = content[1]
-          .replace(/&amp;/g, "&")
-          .replace(/&#38;/g, "&");
-        break;
-      }
-    }
+    const html = await getWeidianHtml(url);
+    const image = extractMainImage(html, url);
 
     if (!image) {
       return res.status(404).json({
@@ -665,19 +859,7 @@ app.get("/api/product-image", async (req, res) => {
       });
     }
 
-    const imageUrl = new URL(image, currentUrl);
-
-    if (imageUrl.protocol !== "https:") {
-      return res.status(400).json({
-        error: "Adresse d'image non sécurisée."
-      });
-    }
-
-    res.json({
-      success: true,
-      image: imageUrl.toString()
-    });
-
+    res.json({ success: true, image });
   } catch {
     res.status(502).json({
       error: "La récupération de l'image a échoué."
@@ -685,7 +867,7 @@ app.get("/api/product-image", async (req, res) => {
   }
 });
 
-// Récupération des photos QC via RepsAPI
+// Photos QC via RepsAPI
 app.get("/api/qc", async (req, res) => {
   const url = String(req.query.url || "");
 
@@ -702,23 +884,14 @@ app.get("/api/qc", async (req, res) => {
   }
 
   try {
-    const response = await fetch(
-      "https://repsapi.pl/v1/qc?url=" + encodeURIComponent(url),
-      {
-        headers: {
-          Authorization: "Bearer " + process.env.REPSAPI_KEY
-        }
-      }
-    );
-
-    const data = await response.json();
-    res.status(response.status).json(data);
+    const data = await repsApi("qc", url);
+    res.json(data);
   } catch {
     res.status(502).json({ error: "Impossible de contacter RepsAPI." });
   }
 });
 
-// Récupération du prix et du poids via RepsAPI
+// Prix et poids via RepsAPI
 app.get("/api/lookup", async (req, res) => {
   const url = String(req.query.url || "");
 
@@ -735,54 +908,10 @@ app.get("/api/lookup", async (req, res) => {
   }
 
   try {
-    const response = await fetch(
-      "https://repsapi.pl/v1/lookup?url=" +
-        encodeURIComponent(url) + "&currency=EUR",
-      {
-        headers: {
-          Authorization: "Bearer " + process.env.REPSAPI_KEY
-        }
-      }
-    );
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      return res.status(response.status).json(data);
-    }
-
-    const measuredWeight = Number(data?.warehouse?.weight_g);
-    const estimatedWeight = Number(data?.weight_estimate?.grams);
-
-    const weight = Number.isFinite(measuredWeight) && measuredWeight > 0
-      ? measuredWeight
-      : Number.isFinite(estimatedWeight) && estimatedWeight > 0
-        ? estimatedWeight
-        : null;
-
-    const weightSource = weight === null
-      ? ""
-      : measuredWeight > 0
-        ? "measured"
-        : "estimated";
-
-    const priceLow = Number(data?.price?.low);
-    const priceHigh = Number(data?.price?.high);
-    const localPrice = Number(data?.price_local);
-
-    const price = Number.isFinite(localPrice) && localPrice > 0
-      ? localPrice
-      : Number.isFinite(priceLow) && priceLow > 0
-        ? priceLow
-        : Number.isFinite(priceHigh) && priceHigh > 0
-          ? priceHigh
-          : null;
-
+    const data = await repsApi("lookup", url);
     res.json({
       success: true,
-      price,
-      weight_g: weight,
-      weight_source: weightSource,
+      ...parseLookupData(data),
       raw: data
     });
   } catch {
@@ -790,7 +919,7 @@ app.get("/api/lookup", async (req, res) => {
   }
 });
 
-// Import gratuit d'une boutique Weidian : essai de lecture du HTML
+// IMPORT AUTOMATIQUE D'UNE BOUTIQUE WEIDIAN
 app.get("/api/store-products", adminOnly, async (req, res) => {
   const storeUrl = String(req.query.url || "");
 
@@ -810,74 +939,43 @@ app.get("/api/store-products", adminOnly, async (req, res) => {
 
   if (!userId || !/^\d+$/.test(userId)) {
     return res.status(400).json({
-      error: "Identifiant de boutique introuvable."
+      error: "Identifiant de boutique introuvable dans le lien."
     });
   }
 
   try {
-    const response = await fetch(storeUrl, {
-      signal: AbortSignal.timeout(15000),
-      headers: {
-        "User-Agent": "Mozilla/5.0",
-        "Accept": "text/html"
-      }
+    const html = await getWeidianHtml(storeUrl, 20000);
+    const ids = extractWeidianProductIds(html);
+
+    if (!ids.length) {
+      return res.status(422).json({
+        error: "Weidian ne fournit pas les identifiants des produits dans cette page. L'import automatique ne peut pas lire cette boutique."
+      });
+    }
+
+    const urls = ids.map(id =>
+      "https://weidian.com/item.html?itemID=" + encodeURIComponent(id)
+    );
+
+    // Trois produits maximum traités en même temps.
+    // Les données sont renvoyées pour vérification avant leur sauvegarde.
+    const products = await mapLimit(urls, 3, async productUrl => {
+      return await enrichWeidianProduct(productUrl);
     });
 
-    if (!response.ok) {
-      return res.status(502).json({
-        error: "Weidian refuse la récupération de la boutique."
-      });
-    }
-
-    const html = (await response.text()).slice(0, 5000000);
-
-    const scripts = html.match(
-      /<script[^>]*>[\s\S]*?<\/script>/gi
-    ) || [];
-
-    const products = [];
-
-    for (const script of scripts) {
-      const content = script.replace(/<[^>]+>/g, "");
-
-      const matches = content.match(
-        /"(?:itemId|item_id|itemID)"\s*:\s*"?\d+"?/g
-      ) || [];
-
-      for (const match of matches) {
-        const idMatch = match.match(/\d+/);
-        if (!idMatch) continue;
-
-        const id = idMatch[0];
-
-        products.push({
-          title: "",
-          price: "",
-          image: "",
-          product_url: "https://weidian.com/item.html?itemID=" + id
-        });
-      }
-    }
-
-    const unique = [
-      ...new Map(products.map(p => [p.product_url, p])).values()
-    ].slice(0, 50);
-
-    if (!unique.length) {
-      return res.status(422).json({
-        error: "Weidian ne fournit pas la liste des produits dans sa page. Cette boutique nécessite une autre méthode de récupération."
-      });
-    }
+    const validProducts = products.filter(Boolean);
 
     res.json({
       success: true,
-      count: unique.length,
-      products: unique
+      count: validProducts.length,
+      products: validProducts,
+      message: "Import terminé. Vérifie les articles avant de les enregistrer."
     });
+  } catch (error) {
+    console.error("Erreur import Weidian:", error.message);
 
-  } catch {
     res.status(502).json({
-      error: "Impossible de récupérer la boutique Weidian."
+      error: "Impossible de récupérer cette boutique Weidian."
     });
   }
 });
