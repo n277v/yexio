@@ -27,43 +27,43 @@ db.pragma("journal_mode = WAL");
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS products (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- title TEXT NOT NULL,
- category TEXT NOT NULL,
- price TEXT DEFAULT '',
- agent TEXT DEFAULT '',
- product_url TEXT DEFAULT '',
- image TEXT DEFAULT '',
- description TEXT DEFAULT '',
- sizes TEXT DEFAULT '',
- colors TEXT DEFAULT '',
- qc_images TEXT DEFAULT '[]',
- created_at TEXT DEFAULT CURRENT_TIMESTAMP
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL,
+  price TEXT DEFAULT '',
+  agent TEXT DEFAULT '',
+  product_url TEXT DEFAULT '',
+  image TEXT DEFAULT '',
+  description TEXT DEFAULT '',
+  sizes TEXT DEFAULT '',
+  colors TEXT DEFAULT '',
+  qc_images TEXT DEFAULT '[]',
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS reviews (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- product_id INTEGER NOT NULL,
- author TEXT NOT NULL,
- rating INTEGER NOT NULL,
- comment TEXT NOT NULL,
- photo TEXT DEFAULT '',
- status TEXT NOT NULL DEFAULT 'pending',
- created_at TEXT DEFAULT CURRENT_TIMESTAMP,
- FOREIGN KEY(product_id) REFERENCES products(id)
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INTEGER NOT NULL,
+  author TEXT NOT NULL,
+  rating INTEGER NOT NULL,
+  comment TEXT NOT NULL,
+  photo TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY(product_id) REFERENCES products(id)
 );
 
 CREATE TABLE IF NOT EXISTS agents (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- name TEXT UNIQUE NOT NULL
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT UNIQUE NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS users (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- username TEXT UNIQUE NOT NULL,
- password_hash TEXT NOT NULL,
- role TEXT NOT NULL DEFAULT 'user',
- created_at TEXT DEFAULT CURRENT_TIMESTAMP
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'user',
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 `);
 
@@ -91,6 +91,7 @@ try {
 // Si aucun administrateur n'existe, promouvoir le premier compte.
 if (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role='admin'").get().n === 0) {
   const first = db.prepare("SELECT id FROM users ORDER BY id ASC LIMIT 1").get();
+
   if (first) {
     db.prepare("UPDATE users SET role='admin' WHERE id=?").run(first.id);
   }
@@ -126,8 +127,11 @@ const upload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, uploadDir),
     filename: (_req, file, cb) => {
-      cb(null, crypto.randomBytes(16).toString("hex") +
-        path.extname(file.originalname).toLowerCase());
+      cb(
+        null,
+        crypto.randomBytes(16).toString("hex") +
+        path.extname(file.originalname).toLowerCase()
+      );
     }
   }),
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
@@ -143,6 +147,7 @@ function clean(v, max = 2000) {
 function adminOnly(req, res, next) {
   try {
     const token = req.cookies.yexio_admin;
+
     if (!token || !process.env.JWT_SECRET) {
       return res.status(401).json({ error: "Connexion administrateur requise." });
     }
@@ -166,6 +171,7 @@ function adminOnly(req, res, next) {
 function userOnly(req, res, next) {
   try {
     const token = req.cookies.yexio_user;
+
     if (!token || !process.env.JWT_SECRET) {
       return res.status(401).json({ error: "Connecte-toi pour continuer." });
     }
@@ -186,15 +192,19 @@ function userOnly(req, res, next) {
 
 function productRow(row) {
   if (!row) return null;
+
   let qc = [];
+
   try {
     qc = JSON.parse(row.qc_images || "[]");
   } catch {}
+
   return { ...row, qc_images: qc };
 }
 
 function validAgentTemplate(template) {
   if (!template || !template.includes("{id}")) return false;
+
   try {
     const test = new URL(template.replaceAll("{id}", "123456"));
     return test.protocol === "https:";
@@ -205,6 +215,7 @@ function validAgentTemplate(template) {
 
 function validCouponUrl(value) {
   if (!value) return true;
+
   try {
     const parsed = new URL(value);
     return parsed.protocol === "https:";
@@ -213,10 +224,10 @@ function validCouponUrl(value) {
   }
 }
 
-// Vérifie les URL Weidian autorisées
 function isWeidianUrl(value) {
   try {
     const parsed = new URL(value);
+
     return parsed.protocol === "https:" &&
       /(^|\.)weidian\.com$/i.test(parsed.hostname);
   } catch {
@@ -243,11 +254,13 @@ app.post("/api/agents", adminOnly, (req, res) => {
   const couponUrl = clean(req.body.coupon_url, 1000);
 
   if (!name) return res.status(400).json({ error: "Nom obligatoire." });
+
   if (!validAgentTemplate(template)) {
     return res.status(400).json({
       error: "Le modèle doit être une URL HTTPS contenant {id}."
     });
   }
+
   if (!validCouponUrl(couponUrl)) {
     return res.status(400).json({ error: "Le lien de réduction doit être une URL HTTPS." });
   }
@@ -256,6 +269,7 @@ app.post("/api/agents", adminOnly, (req, res) => {
     db.prepare(
       "INSERT INTO agents(name,url_template,coupon_url) VALUES(?,?,?)"
     ).run(name, template, couponUrl);
+
     res.json({ success: true });
   } catch {
     res.status(409).json({ error: "Cet agent existe déjà." });
@@ -270,6 +284,7 @@ app.put("/api/agents/:id", adminOnly, (req, res) => {
   if (!name || !validAgentTemplate(template)) {
     return res.status(400).json({ error: "Nom ou modèle d'URL invalide." });
   }
+
   if (!validCouponUrl(couponUrl)) {
     return res.status(400).json({ error: "Le lien de réduction doit être une URL HTTPS." });
   }
@@ -280,6 +295,7 @@ app.put("/api/agents/:id", adminOnly, (req, res) => {
     ).run(name, template, couponUrl, Number(req.params.id));
 
     if (!info.changes) return res.status(404).json({ error: "Agent introuvable." });
+
     res.json({ success: true });
   } catch {
     res.status(409).json({ error: "Ce nom d'agent existe déjà." });
@@ -342,6 +358,7 @@ app.post("/api/register", authLimit, async (req, res) => {
     };
 
     res.cookie("yexio_user", token, options);
+
     if (created.role === "admin") {
       res.cookie("yexio_admin", token, { ...options, sameSite: "strict" });
     }
@@ -430,6 +447,7 @@ app.get("/api/admin/check", adminOnly, (_req, res) => {
 app.get("/api/products", (_req, res) => {
   const rows = db.prepare("SELECT * FROM products ORDER BY created_at DESC")
     .all().map(productRow);
+
   res.json(rows);
 });
 
@@ -451,6 +469,7 @@ app.post("/api/upload", adminOnly, upload.single("image"), (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: "Image invalide." });
   }
+
   res.json({ url: "/uploads/" + req.file.filename });
 });
 
@@ -513,6 +532,7 @@ app.put("/api/products/:id", adminOnly, (req, res) => {
   );
 
   if (!info.changes) return res.status(404).json({ error: "Article introuvable." });
+
   res.json({ success: true });
 });
 
@@ -611,6 +631,7 @@ app.get("/api/product-image", async (req, res) => {
     }
 
     const contentType = response.headers.get("content-type") || "";
+
     if (!contentType.includes("text/html")) {
       return res.status(502).json({
         error: "La page Weidian ne contient pas de HTML lisible."
@@ -769,6 +790,98 @@ app.get("/api/lookup", async (req, res) => {
   }
 });
 
+// Import gratuit d'une boutique Weidian : essai de lecture du HTML
+app.get("/api/store-products", adminOnly, async (req, res) => {
+  const storeUrl = String(req.query.url || "");
+
+  if (!isWeidianUrl(storeUrl)) {
+    return res.status(400).json({ error: "Lien Weidian invalide." });
+  }
+
+  let parsedUrl;
+
+  try {
+    parsedUrl = new URL(storeUrl);
+  } catch {
+    return res.status(400).json({ error: "Adresse de boutique invalide." });
+  }
+
+  const userId = parsedUrl.searchParams.get("userid");
+
+  if (!userId || !/^\d+$/.test(userId)) {
+    return res.status(400).json({
+      error: "Identifiant de boutique introuvable."
+    });
+  }
+
+  try {
+    const response = await fetch(storeUrl, {
+      signal: AbortSignal.timeout(15000),
+      headers: {
+        "User-Agent": "Mozilla/5.0",
+        "Accept": "text/html"
+      }
+    });
+
+    if (!response.ok) {
+      return res.status(502).json({
+        error: "Weidian refuse la récupération de la boutique."
+      });
+    }
+
+    const html = (await response.text()).slice(0, 5000000);
+
+    const scripts = html.match(
+      /<script[^>]*>[\s\S]*?<\/script>/gi
+    ) || [];
+
+    const products = [];
+
+    for (const script of scripts) {
+      const content = script.replace(/<[^>]+>/g, "");
+
+      const matches = content.match(
+        /"(?:itemId|item_id|itemID)"\s*:\s*"?\d+"?/g
+      ) || [];
+
+      for (const match of matches) {
+        const idMatch = match.match(/\d+/);
+        if (!idMatch) continue;
+
+        const id = idMatch[0];
+
+        products.push({
+          title: "",
+          price: "",
+          image: "",
+          product_url: "https://weidian.com/item.html?itemID=" + id
+        });
+      }
+    }
+
+    const unique = [
+      ...new Map(products.map(p => [p.product_url, p])).values()
+    ].slice(0, 50);
+
+    if (!unique.length) {
+      return res.status(422).json({
+        error: "Weidian ne fournit pas la liste des produits dans sa page. Cette boutique nécessite une autre méthode de récupération."
+      });
+    }
+
+    res.json({
+      success: true,
+      count: unique.length,
+      products: unique
+    });
+
+  } catch {
+    res.status(502).json({
+      error: "Impossible de récupérer la boutique Weidian."
+    });
+  }
+});
+
 app.use("/uploads", express.static(uploadDir));
 
 app.get("/admin.html", (req, res) => {
@@ -779,6 +892,7 @@ app.get("/admin.html", (req, res) => {
       db.prepare("SELECT id,role FROM users WHERE id=?").get(payload.userId);
 
     if (!user || user.role !== "admin") return res.redirect("/");
+
     return res.sendFile(path.join(root, "admin.html"));
   } catch {
     return res.redirect("/");
@@ -786,7 +900,11 @@ app.get("/admin.html", (req, res) => {
 });
 
 app.use(express.static(root, { index: false }));
+
 app.get("*", (_req, res) => res.sendFile(path.join(root, "index.html")));
 
 const port = process.env.PORT || 3000;
-app.listen(port, () => console.log("YEXIO démarré sur le port " + port));
+
+app.listen(port, () => {
+  console.log("YEXIO démarré sur le port " + port);
+});
