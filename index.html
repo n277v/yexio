@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="style.css">
 <style>
 .account-actions{display:flex;align-items:center;gap:8px}
-.account-actions button{cursor:pointer;border:1px solid #7040a0;background:#21152d;color:white;padding:9px 13px;border-radius:9px}
+.account-actions button,.account-actions a{cursor:pointer;border:1px solid #7040a0;background:#21152d;color:white;padding:9px 13px;border-radius:9px;text-decoration:none;font-size:14px}
 .account-modal{display:none;position:fixed;inset:0;background:#000c;z-index:9999;align-items:center;justify-content:center;padding:20px}
 .account-modal.open{display:flex}
 .account-box{background:#17111f;border:1px solid #7541a5;border-radius:16px;padding:25px;width:100%;max-width:380px;color:white}
@@ -50,6 +50,7 @@
   </nav>
   <div class="account-actions">
     <button id="account-open">Compte</button>
+    <a href="https://discord.com/" target="_blank" rel="noopener noreferrer">Discord</a>
     <button id="account-logout" hidden>Déconnexion</button>
   </div>
   <span class="agent-label" id="agent-label">Agent : —</span>
