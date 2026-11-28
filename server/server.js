@@ -70,6 +70,13 @@ CREATE TABLE IF NOT EXISTS users (
  role TEXT NOT NULL DEFAULT 'user',
  created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
+
+/* Une seule photo par Outfit, sans titre ni description. */
+CREATE TABLE IF NOT EXISTS outfits (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ image TEXT NOT NULL,
+ created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 `);
 
 function ensureColumn(table, column, definition) {
@@ -150,7 +157,6 @@ function clean(value, max = 2000) {
 }
 
 // Le rôle est toujours vérifié dans la base de données.
-// Un compte utilisateur normal ne peut pas accéder à l'administration.
 function adminOnly(req, res, next) {
   try {
     const token = req.cookies.yexio_user;
@@ -403,7 +409,6 @@ app.post("/api/register", authLimit, async (req, res) => {
   try {
     const hash = await bcrypt.hash(password, 12);
 
-    // La vérification et la création sont faites dans une transaction.
     const createUser = db.transaction(() => {
       const count = db.prepare(
         "SELECT COUNT(*) AS n FROM users"
@@ -512,7 +517,6 @@ app.post("/api/user/logout", (_req, res) => {
   res.json({ success: true });
 });
 
-// Anciennes routes conservées pour compatibilité.
 app.post("/api/login", (_req, res) => {
   res.status(410).json({
     error: "Utilise la connexion du site."
@@ -653,6 +657,105 @@ app.delete("/api/products/:id", adminOnly, (req, res) => {
 
   res.json({ success: true });
 });
+
+// OUTFITS : une photo par Outfit, sans titre ni description.
+function getOutfits(_req, res) {
+  try {
+    const outfits = db.prepare(
+      "SELECT id, image, created_at FROM outfits ORDER BY created_at DESC, id DESC"
+    ).all();
+
+    // Toujours renvoyer un tableau, même si aucun Outfit n'existe.
+    return res.json(Array.isArray(outfits) ? outfits : []);
+  } catch (error) {
+    console.error("Erreur lecture Outfits :", error);
+    return res.status(500).json({
+      error: "Impossible de charger les Outfits."
+    });
+  }
+}
+
+// Route publique pour afficher les photos sur le site.
+app.get("/api/outfits", getOutfits);
+
+// Alias pour compatibilité avec l'interface d'administration.
+app.get("/api/admin/outfits", adminOnly, getOutfits);
+
+function addOutfit(req, res) {
+  // Accepte le champ image ou photos envoyé par le formulaire.
+  const file = Array.isArray(req.files) ? req.files[0] : null;
+
+  if (!file) {
+    return res.status(400).json({
+      error: "Sélectionne une photo valide."
+    });
+  }
+
+  try {
+    const imageUrl = "/uploads/" + file.filename;
+
+    const info = db.prepare(
+      "INSERT INTO outfits (image) VALUES (?)"
+    ).run(imageUrl);
+
+    return res.json({
+      success: true,
+      id: Number(info.lastInsertRowid),
+      image: imageUrl
+    });
+  } catch (error) {
+    // Si l'enregistrement échoue, on retire le fichier envoyé.
+    fs.unlink(file.path, () => {});
+    console.error("Erreur ajout Outfit :", error);
+
+    return res.status(500).json({
+      error: "Impossible d'enregistrer cette photo."
+    });
+  }
+}
+
+// Un seul fichier est accepté par requête.
+const outfitUpload = upload.any();
+
+app.post("/api/outfits", adminOnly, outfitUpload, addOutfit);
+app.post("/api/admin/outfits", adminOnly, outfitUpload, addOutfit);
+
+function deleteOutfit(req, res) {
+  const id = Number(req.params.id);
+
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({
+      error: "Identifiant Outfit invalide."
+    });
+  }
+
+  const outfit = db.prepare(
+    "SELECT id, image FROM outfits WHERE id=?"
+  ).get(id);
+
+  if (!outfit) {
+    return res.status(404).json({
+      error: "Outfit introuvable."
+    });
+  }
+
+  db.prepare("DELETE FROM outfits WHERE id=?").run(id);
+
+  // Supprime uniquement les fichiers appartenant au dossier uploads.
+  const filename = path.basename(outfit.image || "");
+  const filePath = path.join(uploadDir, filename);
+
+  if (filename && fs.existsSync(filePath)) {
+    fs.unlink(filePath, error => {
+      if (error) console.error("Suppression photo Outfit :", error);
+    });
+  }
+
+  return res.json({ success: true });
+}
+
+app.delete("/api/outfits/:id", adminOnly, deleteOutfit);
+app.delete("/api/admin/outfits/:id", adminOnly, deleteOutfit);
 
 // AVIS
 app.post("/api/reviews", userOnly, (req, res) => {
