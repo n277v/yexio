@@ -847,6 +847,7 @@ app.get("/api/chinagrails-import", adminOnly, async (req, res) => {
 });
     // Interface d'import Weidian ajoutée automatiquement.
     function setupStoreImport() {
+     setupChinaGrailsImport(); 
       const form = document.getElementById("product-form");
       if (!form || document.getElementById("store-import-panel")) return;
 
