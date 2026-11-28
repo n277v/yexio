@@ -1,4 +1,3 @@
-
 const Yexio = (() => {
   const CATS = ["Pull","Chaussure","T-shirt","Short","Pantalon","Casquette","Montre","Électronique","Doudoune","Veste","Accessoire","Autre"];
 
@@ -123,7 +122,7 @@ const Yexio = (() => {
       const u = new URL(agent.coupon_url);
       if (u.protocol !== "https:") return "";
 
-      return `<p><a href="${esc(u.href)}" target="_blank" rel="noopener noreferrer">Voir le coupon de ${esc(agent.name)}</a></p>`;
+      return <p><a href="${esc(u.href)}" target="_blank" rel="noopener noreferrer">Voir le coupon de ${esc(agent.name)}</a></p>;
     } catch {
       return "";
     }
@@ -131,7 +130,7 @@ const Yexio = (() => {
 
   const card = p => `
     <a class="card product-card" href="produit.html?id=${encodeURIComponent(p.id)}">
-      ${p.image ? `<img src="${esc(p.image)}" alt="${esc(p.title)}">` : '<div class="card-art"><span>Y</span></div>'}
+      ${p.image ? <img src="${esc(p.image)}" alt="${esc(p.title)}"> : '<div class="card-art"><span>Y</span></div>'}
       <div class="card-body">
         <div class="card-meta">${esc(p.category)}</div>
         <h3>${esc(p.title)}</h3>
@@ -170,7 +169,7 @@ const Yexio = (() => {
               <h2>Choisis ton agent</h2>
               <p class="muted">Sélectionne l'agent que tu souhaites utiliser.</p>
               <div class="agent-options">
-                ${agents.map(a => `<button class="btn agent-choice" type="button" data-id="${a.id}">${esc(a.name)}</button>`).join("")}
+                ${agents.map(a => <button class="btn agent-choice" type="button" data-id="${a.id}">${esc(a.name)}</button>).join("")}
               </div>
               ${agents.length ? "" : '<p class="muted">Aucun agent disponible pour le moment.</p>'}
             </div>`;
@@ -202,7 +201,7 @@ const Yexio = (() => {
         };
       }
     } catch(e) {
-      document.getElementById("popular-list")?.insertAdjacentHTML("beforeend", `<p class="empty">${esc(e.message)}</p>`);
+      document.getElementById("popular-list")?.insertAdjacentHTML("beforeend", <p class="empty">${esc(e.message)}</p>);
     }
   }
 
@@ -238,7 +237,7 @@ const Yexio = (() => {
 
       if (filter) {
         filter.innerHTML = '<option value="">Toutes les catégories</option>' +
-          cats.map(c => `<option>${esc(c)}</option>`).join("");
+          cats.map(c => <option>${esc(c)}</option>).join("");
       }
 
       const draw = () => {
@@ -275,12 +274,12 @@ const Yexio = (() => {
       const agent = chosen && agents.find(a => String(a.id) === String(chosen.id));
 
       const weightText = p.weight_g
-        ? `${esc(p.weight_g)} g${p.weight_source === "measured" ? " (mesuré)" : p.weight_source === "estimated" ? " (estimé)" : ""}`
+        ? ${esc(p.weight_g)} g${p.weight_source === "measured" ? " (mesuré)" : p.weight_source === "estimated" ? " (estimé)" : ""}
         : "Non renseigné";
 
       root.innerHTML = `
         <div class="product-detail">
-          ${p.image ? `<img class="product-main-image" src="${esc(p.image)}" alt="${esc(p.title)}">` : '<div class="card-art"><span>Y</span></div>'}
+          ${p.image ? <img class="product-main-image" src="${esc(p.image)}" alt="${esc(p.title)}"> : '<div class="card-art"><span>Y</span></div>'}
           <div>
             <p class="eyebrow">${esc(p.category)}</p>
             <h1>${esc(p.title)}</h1>
@@ -300,14 +299,14 @@ const Yexio = (() => {
         <section class="section">
           <h2>Photos QC</h2>
           <div class="qc-grid">
-            ${(p.qc_images || []).map(u => `<img src="${esc(u)}" alt="Photo QC">`).join("") || '<p class="muted">Aucune photo QC pour le moment.</p>'}
+            ${(p.qc_images || []).map(u => <img src="${esc(u)}" alt="Photo QC">).join("") || '<p class="muted">Aucune photo QC pour le moment.</p>'}
           </div>
         </section>
 
         <section class="section">
           <h2>Avis des visiteurs</h2>
           <div class="review-list">
-            ${(p.reviews || []).map(r => `<article class="panel"><b>${esc(r.author)}</b> · ${"★".repeat(r.rating)}<p>${esc(r.comment)}</p></article>`).join("") || '<p class="muted">Pas encore d’avis validé.</p>'}
+            ${(p.reviews || []).map(r => <article class="panel"><b>${esc(r.author)}</b> · ${"★".repeat(r.rating)}<p>${esc(r.comment)}</p></article>).join("") || '<p class="muted">Pas encore d’avis validé.</p>'}
           </div>
         </section>
 
@@ -432,7 +431,7 @@ const Yexio = (() => {
         }
       };
     } catch(e) {
-      root.innerHTML = `<p class="empty">${esc(e.message)}</p>`;
+      root.innerHTML = <p class="empty">${esc(e.message)}</p>;
     }
   }
 
@@ -520,7 +519,7 @@ const Yexio = (() => {
         <li>
           <b>${esc(a.name)}</b>
           <small>${esc(a.url_template)}</small>
-          ${a.coupon_url ? `<small><a href="${esc(a.coupon_url)}" target="_blank" rel="noopener noreferrer">Lien du coupon</a></small>` : '<small>Aucun coupon renseigné</small>'}
+          ${a.coupon_url ? <small><a href="${esc(a.coupon_url)}" target="_blank" rel="noopener noreferrer">Lien du coupon</a></small> : '<small>Aucun coupon renseigné</small>'}
           <button type="button" data-edit-agent="${a.id}">Modifier</button>
           <button type="button" data-delete-agent="${a.id}">Supprimer</button>
         </li>`).join("") || "<li>Aucun agent ajouté.</li>";
@@ -682,13 +681,13 @@ const Yexio = (() => {
           results.innerHTML = data.products.map((p, index) => `
             <article class="panel store-import-item" data-index="${index}" style="margin-top:16px;padding:14px;border:1px solid #555;border-radius:10px">
               <h3>Produit ${index + 1}</h3>
-              ${p.image ? `<img src="${esc(p.image)}" alt="Image produit" style="width:110px;height:110px;object-fit:contain;border-radius:8px">` : '<p class="muted">Image principale non trouvée</p>'}
+              ${p.image ? <img src="${esc(p.image)}" alt="Image produit" style="width:110px;height:110px;object-fit:contain;border-radius:8px"> : '<p class="muted">Image principale non trouvée</p>'}
               <label>Nom du produit
                 <input data-field="title" value="${esc(p.title || "")}" placeholder="Entre le nom du produit" maxlength="120" style="width:100%">
               </label>
               <label>Catégorie
                 <select data-field="category" style="width:100%">
-                  ${CATS.map(c => `<option value="${esc(c)}" ${c === (p.category || "Autre") ? "selected" : ""}>${esc(c)}</option>`).join("")}
+                  ${CATS.map(c => <option value="${esc(c)}" ${c === (p.category || "Autre") ? "selected" : ""}>${esc(c)}</option>).join("")}
                 </select>
               </label>
               <label>Prix en yuans
@@ -715,13 +714,13 @@ const Yexio = (() => {
           results.querySelectorAll("[data-save-import]").forEach(saveButton => {
             saveButton.onclick = async () => {
               const item = saveButton.closest(".store-import-item");
-              const get = name => item.querySelector(`[data-field="${name}"]`);
+              const get = name => item.querySelector([data-field="${name}"]);
 
               const title = get("title").value.trim();
               const category = get("category").value;
 
               if (!title) {
-                item.querySelector(`[data-save-status="${saveButton.dataset.saveImport}"]`).textContent = " Ajoute un nom avant d'enregistrer.";
+                item.querySelector([data-save-status="${saveButton.dataset.saveImport}"]).textContent = " Ajoute un nom avant d'enregistrer.";
                 return;
               }
 
@@ -755,12 +754,12 @@ const Yexio = (() => {
                 });
 
                 saveButton.textContent = "Article enregistré";
-                item.querySelector(`[data-save-status="${saveButton.dataset.saveImport}"]`).textContent = " ✓";
+                item.querySelector([data-save-status="${saveButton.dataset.saveImport}"]).textContent = " ✓";
                 await loadProducts();
               } catch(e) {
                 saveButton.disabled = false;
                 saveButton.textContent = "Réessayer";
-                item.querySelector(`[data-save-status="${saveButton.dataset.saveImport}"]`).textContent = " " + e.message;
+                item.querySelector([data-save-status="${saveButton.dataset.saveImport}"]).textContent = " " + e.message;
               }
             };
           });
@@ -949,7 +948,7 @@ const Yexio = (() => {
 
       if (agentSelect) {
         agentSelect.innerHTML = agents.map(a =>
-          `<option value="${a.id}">${esc(a.name)}</option>`
+          <option value="${a.id}">${esc(a.name)}</option>
         ).join("");
       }
     } catch(e) {
