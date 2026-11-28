@@ -637,124 +637,35 @@ async function admin() {
     }
 // IMPORT D'UNE FICHE PRODUIT CHINAGRAILS
 function isChinaGrailsUrl(value) {
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" &&
-      /(^|\.)chinagrails\.com$/i.test(url.hostname);
-  } catch {
-    return false;
-  }
+ // Interface d'import Weidian
+function setupStoreImport() {
+  const form = document.getElementById("product-form");
+  if (!form || document.getElementById("store-import-panel")) return;
+
+  const panel = document.createElement("section");
+  panel.id = "store-import-panel";
+  panel.className = "panel";
+  panel.style.cssText = "margin:20px 0;padding:20px;border:1px solid #444;border-radius:12px";
+
+  panel.innerHTML = `
+    <h2>Import automatique Weidian</h2>
+    <p class="muted">Colle le lien de ta boutique. Jusqu'à 50 produits seront recherchés.</p>
+    <label for="store-import-url">Lien de la boutique Weidian</label>
+    <input id="store-import-url" type="url" placeholder="https://weidian.com/?userid=..." style="width:100%;margin:8px 0" />
+    <button class="btn" type="button" id="store-import-button">Récupérer les produits</button>
+    <p id="store-import-status" aria-live="polite"></p>
+    <div id="store-import-results"></div>
+  `;
+
+  form.parentNode.insertBefore(panel, form);
+
+  const input = panel.querySelector("#store-import-url");
+  const button = panel.querySelector("#store-import-button");
+  const status = panel.querySelector("#store-import-status");
+  const results = panel.querySelector("#store-import-results");
+
+  // Conserve ici la suite de ton ancien code Weidian.
 }
-
-function decodeHtml(value) {
-  return String(value || "")
-    .replace(/&amp;/gi, "&")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&#(\d+);/g, (_, code) => {
-      const number = Number(code);
-      return number > 0 && number <= 0x10FFFF
-        ? String.fromCodePoint(number)
-        : "";
-    })
-    .replace(/&#x([0-9a-f]+);/gi, (_, code) => {
-      const number = parseInt(code, 16);
-      return number > 0 && number <= 0x10FFFF
-        ? String.fromCodePoint(number)
-        : "";
-    });
-}
-
-function extractChinaGrailsMeta(html, key) {
-  const tags = html.match(/<meta\b[^>]*>/gi) || [];
-
-  for (const tag of tags) {
-    const property = tag.match(
-      /\b(?:property|name)\s*=\s*["']([^"']+)["']/i
-    );
-
-    if (!property || property[1].toLowerCase() !== key.toLowerCase()) {
-      continue;
-    }
-
-    const content = tag.match(/\bcontent\s*=\s*["']([^"']*)["']/i);
-
-    if (content) return decodeHtml(content[1]).trim();
-  }
-
-  return "";
-}
-
-function extractChinaGrailsImages(html, pageUrl) {
-  const images = new Set();
-
-  const addImage = value => {
-    if (!value) return;
-
-    try {
-      const url = new URL(decodeHtml(value), pageUrl);
-
-      if (
-        url.protocol === "https:" &&
-        !/\.svg(\?|$)/i.test(url.pathname)
-      ) {
-        images.add(url.toString());
-      }
-    } catch {}
-  };
-
-  addImage(extractChinaGrailsMeta(html, "og:image"));
-  addImage(extractChinaGrailsMeta(html, "twitter:image"));
-
-  const imageTags = html.match(/<img\b[^>]*>/gi) || [];
-
-  for (const tag of imageTags) {
-    const match =
-      tag.match(/\bdata-src\s*=\s*["']([^"']+)["']/i) ||
-      tag.match(/\bdata-original\s*=\s*["']([^"']+)["']/i) ||
-      tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i);
-
-    if (match) addImage(match[1]);
-  }
-
-  return [...images].slice(0, 30);
-}
-
-app.get("/api/chinagrails-import", adminOnly, async (req, res) => {
-  const productUrl = String(req.query.url || "").trim();
-
-
-    // Interface d'import Weidian ajoutée automatiquement.
-    function setupStoreImport() {
-     setupChinaGrailsImport(); 
-      const form = document.getElementById("product-form");
-      if (!form || document.getElementById("store-import-panel")) return;
-
-      const panel = document.createElement("section");
-      panel.id = "store-import-panel";
-      panel.className = "panel";
-      panel.style.cssText = "margin:20px 0;padding:20px;border:1px solid #444;border-radius:12px";
-
-      panel.innerHTML = `
-        <h2>Import automatique Weidian</h2>
-        <p class="muted">Colle le lien de ta boutique. Jusqu'à 50 produits seront recherchés.</p>
-        <label for="store-import-url">Lien de la boutique Weidian</label>
-        <input id="store-import-url" type="url" placeholder="https://weidian.com/?userid=..." style="width:100%;margin:8px 0" />
-        <button class="btn" type="button" id="store-import-button">Récupérer les produits</button>
-        <p id="store-import-status" aria-live="polite"></p>
-        <div id="store-import-results"></div>
-      `;
-
-      form.parentNode.insertBefore(panel, form);
-
-      const input = panel.querySelector("#store-import-url");
-      const button = panel.querySelector("#store-import-button");
-      const status = panel.querySelector("#store-import-status");
-      const results = panel.querySelector("#store-import-results");
-
       button.onclick = async () => {
         const url = input.value.trim();
 
