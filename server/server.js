@@ -76,6 +76,7 @@ try {
   db.prepare("ALTER TABLE agents ADD COLUMN url_template TEXT NOT NULL DEFAULT ''").run();
 } catch {}
 
+// Si aucun administrateur n'existe, promouvoir le premier compte.
 if (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role='admin'").get().n === 0) {
   const first = db.prepare("SELECT id FROM users ORDER BY id ASC LIMIT 1").get();
   if (first) {
@@ -83,8 +84,19 @@ if (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role='admin'").get().n ===
   }
 }
 
-// Supprimer les anciens agents de démonstration
+// Supprimer les anciens agents de démonstration.
 db.prepare("DELETE FROM agents WHERE name IN ('Nova','Shadow','Pixel')").run();
+
+// Ajouter Boonbuy uniquement si aucun agent n'existe.
+// Cela ne bloque jamais l'accès au site si la liste est vide.
+const agentCount = db.prepare("SELECT COUNT(*) AS total FROM agents").get();
+
+if (agentCount.total === 0) {
+  db.prepare(`
+    INSERT INTO agents (name, url_template)
+    VALUES (?, ?)
+  `).run("Boonbuy", "https://boonbuy.com/product/weidian/{id}");
+}
 
 const categories = [
   "Pull", "Chaussure", "T-shirt", "Short", "Pantalon",
