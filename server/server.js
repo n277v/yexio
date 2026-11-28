@@ -72,7 +72,6 @@ CREATE TABLE IF NOT EXISTS users (
 );
 `);
 
-// Migrations sûres : ajout uniquement des colonnes manquantes.
 function ensureColumn(table, column, definition) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all();
   if (!columns.some(c => c.name === column)) {
@@ -89,18 +88,26 @@ ensureColumn("products", "colors", "TEXT DEFAULT ''");
 ensureColumn("products", "weight_g", "REAL");
 ensureColumn("products", "weight_source", "TEXT NOT NULL DEFAULT ''");
 
-// Promouvoir le premier compte si aucun administrateur n'existe.
-if (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role='admin'").get().n === 0) {
-  const first = db.prepare("SELECT id FROM users ORDER BY id ASC LIMIT 1").get();
-  if (first) {
-    db.prepare("UPDATE users SET role='admin' WHERE id=?").run(first.id);
+// Si aucun administrateur n'existe, le compte le plus ancien devient admin.
+const adminCount = db.prepare(
+  "SELECT COUNT(*) AS n FROM users WHERE role='admin'"
+).get().n;
+
+if (adminCount === 0) {
+  const firstUser = db.prepare(
+    "SELECT id FROM users ORDER BY id ASC LIMIT 1"
+  ).get();
+
+  if (firstUser) {
+    db.prepare("UPDATE users SET role='admin' WHERE id=?")
+      .run(firstUser.id);
+
+    console.log("YEXIO : premier compte promu administrateur.");
   }
 }
 
-// Retirer uniquement les anciens agents de démonstration connus.
 db.prepare("DELETE FROM agents WHERE name IN ('Nova','Shadow','Pixel')").run();
 
-// Ajouter Boonbuy seulement si aucun agent n'existe.
 if (db.prepare("SELECT COUNT(*) AS total FROM agents").get().total === 0) {
   db.prepare(`
     INSERT INTO agents (name, url_template)
@@ -142,64 +149,86 @@ function clean(value, max = 2000) {
   return String(value ?? "").trim().slice(0, max);
 }
 
+// Le rôle est toujours vérifié dans la base de données.
+// Un compte utilisateur normal ne peut pas accéder à l'administration.
 function adminOnly(req, res, next) {
   try {
-    const token = req.cookies.yexio_admin;
+    const token = req.cookies.yexio_user;
+
     if (!token || !process.env.JWT_SECRET) {
-      return res.status(401).json({ error: "Connexion administrateur requise." });
+      return res.status(401).json({
+        error: "Connecte-toi avec le compte administrateur."
+      });
     }
 
     const payload = jwt.verify(token, process.env.JWT_SECRET);
-    const admin = payload.userId
-      ? db.prepare("SELECT id, username, role FROM users WHERE id=?").get(payload.userId)
-      : null;
+    const user = db.prepare(
+      "SELECT id, username, role FROM users WHERE id=?"
+    ).get(payload.userId);
 
-    if (!admin || admin.role !== "admin") {
-      return res.status(403).json({ error: "Accès réservé à l'administrateur." });
+    if (!user || user.role !== "admin") {
+      return res.status(403).json({
+        error: "Accès réservé à l'administrateur."
+      });
     }
 
-    req.admin = admin;
+    req.admin = user;
     next();
   } catch {
-    return res.status(401).json({ error: "Session expirée. Reconnecte-toi." });
+    return res.status(401).json({
+      error: "Session expirée. Reconnecte-toi."
+    });
   }
 }
 
 function userOnly(req, res, next) {
   try {
     const token = req.cookies.yexio_user;
+
     if (!token || !process.env.JWT_SECRET) {
-      return res.status(401).json({ error: "Connecte-toi pour continuer." });
+      return res.status(401).json({
+        error: "Connecte-toi pour continuer."
+      });
     }
 
     const payload = jwt.verify(token, process.env.JWT_SECRET);
-    const user = db.prepare("SELECT id, username, role FROM users WHERE id=?").get(payload.userId);
+    const user = db.prepare(
+      "SELECT id, username, role FROM users WHERE id=?"
+    ).get(payload.userId);
 
     if (!user) {
-      return res.status(401).json({ error: "Compte introuvable. Reconnecte-toi." });
+      return res.status(401).json({
+        error: "Compte introuvable. Reconnecte-toi."
+      });
     }
 
     req.user = user;
     next();
   } catch {
-    return res.status(401).json({ error: "Session expirée. Reconnecte-toi." });
+    return res.status(401).json({
+      error: "Session expirée. Reconnecte-toi."
+    });
   }
 }
 
 function productRow(row) {
   if (!row) return null;
+
   let qc = [];
+
   try {
     qc = JSON.parse(row.qc_images || "[]");
     if (!Array.isArray(qc)) qc = [];
   } catch {
     qc = [];
   }
+
   return { ...row, qc_images: qc };
 }
 
 function validAgentTemplate(template) {
   if (!template || !template.includes("{id}")) return false;
+
   try {
     const parsed = new URL(template.replaceAll("{id}", "123456"));
     return parsed.protocol === "https:";
@@ -210,6 +239,7 @@ function validAgentTemplate(template) {
 
 function validCouponUrl(value) {
   if (!value) return true;
+
   try {
     return new URL(value).protocol === "https:";
   } catch {
@@ -220,6 +250,7 @@ function validCouponUrl(value) {
 function validWeidianUrl(value) {
   try {
     const parsed = new URL(value);
+
     return parsed.protocol === "https:" &&
       /(^|\.)weidian\.com$/i.test(parsed.hostname);
   } catch {
@@ -229,7 +260,9 @@ function validWeidianUrl(value) {
 
 function productValues(body) {
   const weight = Number(body.weight_g);
-  const weightValue = Number.isFinite(weight) && weight > 0 ? weight : null;
+  const weightValue = Number.isFinite(weight) && weight > 0
+    ? weight
+    : null;
 
   return {
     title: clean(body.title, 120),
@@ -243,7 +276,9 @@ function productValues(body) {
     colors: clean(body.colors, 300),
     qc_images: JSON.stringify(
       Array.isArray(body.qc_images)
-        ? body.qc_images.slice(0, 30).map(url => clean(url, 1000)).filter(Boolean)
+        ? body.qc_images.slice(0, 30)
+            .map(url => clean(url, 1000))
+            .filter(Boolean)
         : []
     ),
     weight_g: weightValue,
@@ -260,7 +295,9 @@ app.get("/api/categories", (_req, res) => res.json(categories));
 // AGENTS
 app.get("/api/agents", (_req, res) => {
   res.json(
-    db.prepare("SELECT id,name,url_template,coupon_url FROM agents ORDER BY name").all()
+    db.prepare(
+      "SELECT id,name,url_template,coupon_url FROM agents ORDER BY name"
+    ).all()
   );
 });
 
@@ -269,14 +306,20 @@ app.post("/api/agents", adminOnly, (req, res) => {
   const template = clean(req.body.url_template, 1000);
   const couponUrl = clean(req.body.coupon_url, 1000);
 
-  if (!name) return res.status(400).json({ error: "Nom obligatoire." });
+  if (!name) {
+    return res.status(400).json({ error: "Nom obligatoire." });
+  }
+
   if (!validAgentTemplate(template)) {
     return res.status(400).json({
       error: "Le modèle doit être une URL HTTPS contenant {id}."
     });
   }
+
   if (!validCouponUrl(couponUrl)) {
-    return res.status(400).json({ error: "Le lien coupon doit être une URL HTTPS." });
+    return res.status(400).json({
+      error: "Le lien coupon doit être une URL HTTPS."
+    });
   }
 
   try {
@@ -296,10 +339,15 @@ app.put("/api/agents/:id", adminOnly, (req, res) => {
   const couponUrl = clean(req.body.coupon_url, 1000);
 
   if (!name || !validAgentTemplate(template)) {
-    return res.status(400).json({ error: "Nom ou modèle d'URL invalide." });
+    return res.status(400).json({
+      error: "Nom ou modèle d'URL invalide."
+    });
   }
+
   if (!validCouponUrl(couponUrl)) {
-    return res.status(400).json({ error: "Le lien coupon doit être une URL HTTPS." });
+    return res.status(400).json({
+      error: "Le lien coupon doit être une URL HTTPS."
+    });
   }
 
   try {
@@ -307,7 +355,10 @@ app.put("/api/agents/:id", adminOnly, (req, res) => {
       "UPDATE agents SET name=?,url_template=?,coupon_url=? WHERE id=?"
     ).run(name, template, couponUrl, Number(req.params.id));
 
-    if (!info.changes) return res.status(404).json({ error: "Agent introuvable." });
+    if (!info.changes) {
+      return res.status(404).json({ error: "Agent introuvable." });
+    }
+
     res.json({ success: true });
   } catch {
     res.status(409).json({ error: "Ce nom d'agent existe déjà." });
@@ -315,8 +366,14 @@ app.put("/api/agents/:id", adminOnly, (req, res) => {
 });
 
 app.delete("/api/agents/:id", adminOnly, (req, res) => {
-  const info = db.prepare("DELETE FROM agents WHERE id=?").run(Number(req.params.id));
-  if (!info.changes) return res.status(404).json({ error: "Agent introuvable." });
+  const info = db.prepare(
+    "DELETE FROM agents WHERE id=?"
+  ).run(Number(req.params.id));
+
+  if (!info.changes) {
+    return res.status(404).json({ error: "Agent introuvable." });
+  }
+
   res.json({ success: true });
 });
 
@@ -330,47 +387,54 @@ app.post("/api/register", authLimit, async (req, res) => {
       error: "Le pseudo doit contenir 3 à 24 caractères."
     });
   }
+
   if (password.length < 8 || password.length > 100) {
     return res.status(400).json({
       error: "Le mot de passe doit contenir au moins 8 caractères."
     });
   }
+
   if (!process.env.JWT_SECRET) {
-    return res.status(503).json({ error: "JWT_SECRET n'est pas configurée." });
+    return res.status(503).json({
+      error: "JWT_SECRET n'est pas configurée."
+    });
   }
 
   try {
     const hash = await bcrypt.hash(password, 12);
 
+    // La vérification et la création sont faites dans une transaction.
     const createUser = db.transaction(() => {
-      const isFirst = db.prepare("SELECT COUNT(*) AS n FROM users").get().n === 0;
-      const role = isFirst ? "admin" : "user";
+      const count = db.prepare(
+        "SELECT COUNT(*) AS n FROM users"
+      ).get().n;
+
+      const role = count === 0 ? "admin" : "user";
 
       const info = db.prepare(
         "INSERT INTO users(username,password_hash,role) VALUES(?,?,?)"
       ).run(username, hash, role);
 
-      return { id: Number(info.lastInsertRowid), role };
+      return {
+        id: Number(info.lastInsertRowid),
+        role
+      };
     });
 
     const created = createUser();
+
     const token = jwt.sign(
-      { userId: created.id, role: created.role },
+      { userId: created.id },
       process.env.JWT_SECRET,
       { expiresIn: "30d" }
     );
 
-    const options = {
+    res.cookie("yexio_user", token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       maxAge: 30 * 24 * 60 * 60 * 1000
-    };
-
-    res.cookie("yexio_user", token, options);
-    if (created.role === "admin") {
-      res.cookie("yexio_admin", token, { ...options, sameSite: "strict" });
-    }
+    });
 
     res.json({
       success: true,
@@ -378,8 +442,17 @@ app.post("/api/register", authLimit, async (req, res) => {
       role: created.role,
       isAdmin: created.role === "admin"
     });
-  } catch {
-    res.status(409).json({ error: "Ce pseudo est déjà utilisé." });
+  } catch (error) {
+    if (error.code === "SQLITE_CONSTRAINT_UNIQUE") {
+      return res.status(409).json({
+        error: "Ce pseudo est déjà utilisé."
+      });
+    }
+
+    console.error("Erreur inscription :", error);
+    res.status(500).json({
+      error: "Impossible de créer le compte."
+    });
   }
 });
 
@@ -388,37 +461,38 @@ app.post("/api/user/login", authLimit, async (req, res) => {
   const password = String(req.body.password || "");
 
   if (!process.env.JWT_SECRET) {
-    return res.status(503).json({ error: "JWT_SECRET n'est pas configurée." });
+    return res.status(503).json({
+      error: "JWT_SECRET n'est pas configurée."
+    });
   }
 
-  const user = db.prepare("SELECT * FROM users WHERE username=?").get(username);
+  const user = db.prepare(
+    "SELECT * FROM users WHERE username=?"
+  ).get(username);
+
   if (!user || !(await bcrypt.compare(password, user.password_hash))) {
-    return res.status(401).json({ error: "Pseudo ou mot de passe incorrect." });
+    return res.status(401).json({
+      error: "Pseudo ou mot de passe incorrect."
+    });
   }
 
   const token = jwt.sign(
-    { userId: user.id, role: user.role },
+    { userId: user.id },
     process.env.JWT_SECRET,
     { expiresIn: "30d" }
   );
 
-  const options = {
+  res.cookie("yexio_user", token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     maxAge: 30 * 24 * 60 * 60 * 1000
-  };
-
-  res.cookie("yexio_user", token, options);
-  if (user.role === "admin") {
-    res.cookie("yexio_admin", token, { ...options, sameSite: "strict" });
-  } else {
-    res.clearCookie("yexio_admin");
-  }
+  });
 
   res.json({
     success: true,
     username: user.username,
+    role: user.role,
     isAdmin: user.role === "admin"
   });
 });
@@ -427,6 +501,7 @@ app.get("/api/user/me", userOnly, (req, res) => {
   res.json({
     success: true,
     username: req.user.username,
+    role: req.user.role,
     isAdmin: req.user.role === "admin"
   });
 });
@@ -437,11 +512,15 @@ app.post("/api/user/logout", (_req, res) => {
   res.json({ success: true });
 });
 
+// Anciennes routes conservées pour compatibilité.
 app.post("/api/login", (_req, res) => {
-  res.status(410).json({ error: "Utilise la connexion du site." });
+  res.status(410).json({
+    error: "Utilise la connexion du site."
+  });
 });
 
 app.post("/api/logout", (_req, res) => {
+  res.clearCookie("yexio_user");
   res.clearCookie("yexio_admin");
   res.json({ success: true });
 });
@@ -452,17 +531,25 @@ app.get("/api/admin/check", adminOnly, (_req, res) => {
 
 // PRODUITS
 app.get("/api/products", (_req, res) => {
-  const rows = db.prepare("SELECT * FROM products ORDER BY created_at DESC")
-    .all().map(productRow);
+  const rows = db.prepare(
+    "SELECT * FROM products ORDER BY created_at DESC"
+  ).all().map(productRow);
+
   res.json(rows);
 });
 
 app.get("/api/products/:id", (req, res) => {
   const p = productRow(
-    db.prepare("SELECT * FROM products WHERE id=?").get(Number(req.params.id))
+    db.prepare(
+      "SELECT * FROM products WHERE id=?"
+    ).get(Number(req.params.id))
   );
 
-  if (!p) return res.status(404).json({ error: "Article introuvable." });
+  if (!p) {
+    return res.status(404).json({
+      error: "Article introuvable."
+    });
+  }
 
   const reviews = db.prepare(`
     SELECT id,author,rating,comment,photo,created_at
@@ -478,6 +565,7 @@ app.post("/api/upload", adminOnly, upload.single("image"), (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: "Image invalide." });
   }
+
   res.json({ url: "/uploads/" + req.file.filename });
 });
 
@@ -485,7 +573,9 @@ app.post("/api/products", adminOnly, (req, res) => {
   const b = productValues(req.body || {});
 
   if (!b.title || !categories.includes(b.category)) {
-    return res.status(400).json({ error: "Titre et catégorie valides obligatoires." });
+    return res.status(400).json({
+      error: "Titre et catégorie valides obligatoires."
+    });
   }
 
   const info = db.prepare(`
@@ -499,14 +589,19 @@ app.post("/api/products", adminOnly, (req, res) => {
     )
   `).run(b);
 
-  res.json({ success: true, id: Number(info.lastInsertRowid) });
+  res.json({
+    success: true,
+    id: Number(info.lastInsertRowid)
+  });
 });
 
 app.put("/api/products/:id", adminOnly, (req, res) => {
   const b = productValues(req.body || {});
 
   if (!b.title || !categories.includes(b.category)) {
-    return res.status(400).json({ error: "Titre et catégorie valides obligatoires." });
+    return res.status(400).json({
+      error: "Titre et catégorie valides obligatoires."
+    });
   }
 
   const info = db.prepare(`
@@ -524,20 +619,38 @@ app.put("/api/products/:id", adminOnly, (req, res) => {
       weight_g=@weight_g,
       weight_source=@weight_source
     WHERE id=@id
-  `).run({ ...b, id: Number(req.params.id) });
+  `).run({
+    ...b,
+    id: Number(req.params.id)
+  });
 
-  if (!info.changes) return res.status(404).json({ error: "Article introuvable." });
+  if (!info.changes) {
+    return res.status(404).json({
+      error: "Article introuvable."
+    });
+  }
+
   res.json({ success: true });
 });
 
 app.delete("/api/products/:id", adminOnly, (req, res) => {
   const id = Number(req.params.id);
+
   const remove = db.transaction(() => {
     db.prepare("DELETE FROM reviews WHERE product_id=?").run(id);
-    return db.prepare("DELETE FROM products WHERE id=?").run(id);
+    return db.prepare(
+      "DELETE FROM products WHERE id=?"
+    ).run(id);
   });
+
   const info = remove();
-  if (!info.changes) return res.status(404).json({ error: "Article introuvable." });
+
+  if (!info.changes) {
+    return res.status(404).json({
+      error: "Article introuvable."
+    });
+  }
+
   res.json({ success: true });
 });
 
@@ -547,19 +660,35 @@ app.post("/api/reviews", userOnly, (req, res) => {
   const productId = Number(b.product_id);
   const rating = Number(b.rating);
 
-  if (!db.prepare("SELECT id FROM products WHERE id=?").get(productId)) {
-    return res.status(404).json({ error: "Article introuvable." });
+  if (!db.prepare(
+    "SELECT id FROM products WHERE id=?"
+  ).get(productId)) {
+    return res.status(404).json({
+      error: "Article introuvable."
+    });
   }
 
-  if (!Number.isInteger(rating) || rating < 1 || rating > 5 ||
-      clean(b.comment, 1000).length < 3) {
-    return res.status(400).json({ error: "Note ou commentaire invalide." });
+  if (
+    !Number.isInteger(rating) ||
+    rating < 1 ||
+    rating > 5 ||
+    clean(b.comment, 1000).length < 3
+  ) {
+    return res.status(400).json({
+      error: "Note ou commentaire invalide."
+    });
   }
 
   db.prepare(`
     INSERT INTO reviews(product_id,author,rating,comment,photo,status)
     VALUES(?,?,?,?,?,'pending')
-  `).run(productId, req.user.username, rating, clean(b.comment, 1000), "");
+  `).run(
+    productId,
+    req.user.username,
+    rating,
+    clean(b.comment, 1000),
+    ""
+  );
 
   res.json({
     success: true,
@@ -568,19 +697,32 @@ app.post("/api/reviews", userOnly, (req, res) => {
 });
 
 app.get("/api/admin/reviews", adminOnly, (_req, res) => {
-  res.json(db.prepare("SELECT * FROM reviews ORDER BY created_at DESC").all());
+  res.json(
+    db.prepare(
+      "SELECT * FROM reviews ORDER BY created_at DESC"
+    ).all()
+  );
 });
 
 app.patch("/api/admin/reviews/:id", adminOnly, (req, res) => {
   const status = req.body.status;
+
   if (!["approved", "rejected"].includes(status)) {
-    return res.status(400).json({ error: "Statut invalide." });
+    return res.status(400).json({
+      error: "Statut invalide."
+    });
   }
 
-  const info = db.prepare("UPDATE reviews SET status=? WHERE id=?")
-    .run(status, Number(req.params.id));
+  const info = db.prepare(
+    "UPDATE reviews SET status=? WHERE id=?"
+  ).run(status, Number(req.params.id));
 
-  if (!info.changes) return res.status(404).json({ error: "Avis introuvable." });
+  if (!info.changes) {
+    return res.status(404).json({
+      error: "Avis introuvable."
+    });
+  }
+
   res.json({ success: true });
 });
 
@@ -593,6 +735,7 @@ app.get("/api/qc", adminOnly, async (req, res) => {
       error: "Seuls les liens Weidian HTTPS sont acceptés."
     });
   }
+
   if (!process.env.REPSAPI_KEY) {
     return res.status(503).json({
       error: "REPSAPI_KEY n'est pas configurée sur le serveur."
@@ -613,7 +756,9 @@ app.get("/api/qc", adminOnly, async (req, res) => {
     const data = await response.json().catch(() => ({}));
     res.status(response.status).json(data);
   } catch {
-    res.status(502).json({ error: "Impossible de contacter RepsAPI." });
+    res.status(502).json({
+      error: "Impossible de contacter RepsAPI."
+    });
   }
 });
 
@@ -625,6 +770,7 @@ app.get("/api/lookup", adminOnly, async (req, res) => {
       error: "Seuls les liens Weidian HTTPS sont acceptés."
     });
   }
+
   if (!process.env.REPSAPI_KEY) {
     return res.status(503).json({
       error: "REPSAPI_KEY n'est pas configurée sur le serveur."
@@ -644,7 +790,10 @@ app.get("/api/lookup", adminOnly, async (req, res) => {
     );
 
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) return res.status(response.status).json(data);
+
+    if (!response.ok) {
+      return res.status(response.status).json(data);
+    }
 
     const measuredWeight = Number(data?.warehouse?.weight_g);
     const estimatedWeight = Number(data?.weight_estimate?.grams);
@@ -681,22 +830,33 @@ app.get("/api/lookup", adminOnly, async (req, res) => {
       raw: data
     });
   } catch {
-    res.status(502).json({ error: "Impossible de contacter RepsAPI." });
+    res.status(502).json({
+      error: "Impossible de contacter RepsAPI."
+    });
   }
 });
 
 // FICHIERS STATIQUES
 app.use("/uploads", express.static(uploadDir));
 
+// La page admin vérifie le même cookie et le même rôle que les API.
 app.get("/admin.html", (req, res) => {
   try {
-    const token = req.cookies.yexio_admin;
-    if (!token || !process.env.JWT_SECRET) return res.redirect("/");
+    const token = req.cookies.yexio_user;
+
+    if (!token || !process.env.JWT_SECRET) {
+      return res.redirect("/");
+    }
 
     const payload = jwt.verify(token, process.env.JWT_SECRET);
-    const user = db.prepare("SELECT id,role FROM users WHERE id=?").get(payload.userId);
+    const user = db.prepare(
+      "SELECT id,role FROM users WHERE id=?"
+    ).get(payload.userId);
 
-    if (!user || user.role !== "admin") return res.redirect("/");
+    if (!user || user.role !== "admin") {
+      return res.redirect("/");
+    }
+
     return res.sendFile(path.join(root, "admin.html"));
   } catch {
     return res.redirect("/");
@@ -704,9 +864,13 @@ app.get("/admin.html", (req, res) => {
 });
 
 app.use(express.static(root, { index: false }));
-app.get("*", (_req, res) => res.sendFile(path.join(root, "index.html")));
+
+app.get("*", (_req, res) => {
+  res.sendFile(path.join(root, "index.html"));
+});
 
 const port = process.env.PORT || 3000;
+
 app.listen(port, () => {
   console.log("YEXIO démarré sur le port " + port);
 });
