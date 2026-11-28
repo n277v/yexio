@@ -4,8 +4,12 @@
   "private": true,
   "description": "Catalogue public YEXIO avec administration sécurisée",
   "main": "server/server.js",
-  "scripts": { "start": "node server/server.js" },
-  "engines": { "node": "22.x" }
+  "scripts": {
+    "start": "node server/server.js"
+  },
+  "engines": {
+    "node": "22.x"
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "better-sqlite3": "^11.8.1",
