@@ -1217,36 +1217,19 @@ function extractChinaGrailsImages(html, pageUrl) {
   return [...found].slice(0, 30);
 }
 
+
+// IMPORT D'UN PRODUIT WEIDIAN : NOM + PREMIÈRE IMAGE
 app.get("/api/chinagrails-import", adminOnly, async (req, res) => {
   const url = String(req.query.url || "").trim();
 
-  if (!isChinaGrailsUrl(url)) {
+  if (!isWeidianUrl(url)) {
     return res.status(400).json({
-      error: "Entre un lien HTTPS valide provenant de chinagrails.com."
+      error: "Entre un lien HTTPS valide provenant de Weidian."
     });
   }
 
   try {
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(15000),
-      redirect: "error",
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml"
-      }
-    });
-
-    if (!response.ok) {
-      throw new Error("ChinaGrails n'a pas répondu correctement.");
-    }
-
-    const contentType = response.headers.get("content-type") || "";
-
-    if (!contentType.includes("text/html")) {
-      throw new Error("La page reçue ne contient pas de HTML.");
-    }
-
-    const html = (await response.text()).slice(0, 5000000);
+    const html = await getWeidianHtml(url, 15000);
 
     const title =
       getChinaGrailsMeta(html, "og:title") ||
@@ -1255,77 +1238,34 @@ app.get("/api/chinagrails-import", adminOnly, async (req, res) => {
         (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || ""
       );
 
-    const description =
-      getChinaGrailsMeta(html, "og:description") ||
-      getChinaGrailsMeta(html, "description");
+    const image = extractMainImage(html, url);
 
-    const images = extractChinaGrailsImages(html, url);
-
-    const image =
-      getChinaGrailsMeta(html, "og:image") ||
-      getChinaGrailsMeta(html, "twitter:image") ||
-      images[0] ||
-      "";
-
-    let safeImage = "";
-
-    try {
-      const parsedImage = new URL(image, url);
-
-      if (parsedImage.protocol === "https:") {
-        safeImage = parsedImage.toString();
-      }
-    } catch {}
-
-    const priceMatch = html.match(
-      /(?:€|EUR|CNY|¥)\s*([0-9]+(?:[.,][0-9]{1,2})?)|([0-9]+(?:[.,][0-9]{1,2})?)\s*(?:€|EUR|CNY|¥)/i
-    );
-
-    const price = priceMatch
-      ? (priceMatch[1] || priceMatch[2]).replace(",", ".")
-      : "";
-
-    const weightMatch = html.match(
-      /(?:weight|poids)\s*[:：]?\s*([0-9]+(?:[.,][0-9]+)?)\s*(g|grammes?|kg)\b/i
-    );
-
-    let weight_g = null;
-
-    if (weightMatch) {
-      const amount = Number(weightMatch[1].replace(",", "."));
-
-      if (Number.isFinite(amount) && amount > 0) {
-        weight_g = weightMatch[2].toLowerCase().startsWith("kg")
-          ? amount * 1000
-          : amount;
-      }
-    }
-
-    if (!title && !safeImage && !description && !price && !images.length) {
+    if (!title.trim() && !image) {
       return res.status(422).json({
-        error: "Aucune information produit exploitable trouvée sur cette fiche."
+        error: "Impossible de trouver le nom ou l'image de cet article Weidian."
       });
     }
 
     res.json({
       success: true,
+      matched: true,
       product: {
-        title: title.slice(0, 120),
+        title: title.trim().slice(0, 120),
         category: "Autre",
-        price,
-        image: safeImage,
+        price: "",
+        image: image || "",
         product_url: url,
-        description: description.slice(0, 3000),
-        qc_images: images.filter(item => item !== safeImage),
-        weight_g,
-        weight_source: weight_g === null ? "" : "manual"
+        description: "",
+        qc_images: [],
+        weight_g: null,
+        weight_source: ""
       }
     });
   } catch (error) {
-    console.error("Erreur import ChinaGrails:", error.message);
+    console.error("Erreur import Weidian :", error.message);
 
     res.status(502).json({
-      error: "Impossible de lire cette fiche ChinaGrails. Le site peut bloquer la récupération automatique."
+      error: "Impossible de récupérer les informations de cette page Weidian."
     });
   }
 });
