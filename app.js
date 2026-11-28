@@ -23,7 +23,6 @@ const Yexio = (() => {
     return d;
   }
 
-  // Accepte uniquement un tableau d'Outfits.
   function normalizeOutfits(data) {
     if (Array.isArray(data)) return data;
     if (Array.isArray(data?.outfits)) return data.outfits;
@@ -94,15 +93,51 @@ const Yexio = (() => {
     });
   }
 
+  // Choix de l'agent avec son bouton coupon.
   function setupAgentChoice() {
     const screen = document.getElementById("agent-screen");
     const label = document.getElementById("agent-label");
     const changeButton = document.getElementById("change-agent");
     const options = document.getElementById("agent-options");
 
+    let couponButton = document.getElementById("yexio-agent-coupon");
+
+    if (!couponButton && label) {
+      couponButton = document.createElement("a");
+      couponButton.id = "yexio-agent-coupon";
+      couponButton.className = "btn btn-secondary";
+      couponButton.textContent = "🎟️ Voir le coupon";
+      couponButton.target = "_blank";
+      couponButton.rel = "noopener noreferrer";
+      couponButton.style.marginLeft = "10px";
+
+      if (changeButton) {
+        changeButton.insertAdjacentElement("afterend", couponButton);
+      } else {
+        label.insertAdjacentElement("afterend", couponButton);
+      }
+    }
+
     const updateLabel = () => {
       const agent = selectedAgent();
-      if (label) label.textContent = agent ? "Agent : " + agent.name : "Agent : —";
+
+      if (label) {
+        label.textContent = agent
+          ? "Agent : " + agent.name
+          : "Agent : —";
+      }
+
+      if (couponButton) {
+        const coupon = agent?.coupon_url || "";
+
+        if (/^https?:\/\//i.test(coupon)) {
+          couponButton.href = coupon;
+          couponButton.hidden = false;
+        } else {
+          couponButton.hidden = true;
+          couponButton.removeAttribute("href");
+        }
+      }
     };
 
     const drawOptions = () => {
@@ -290,7 +325,6 @@ const Yexio = (() => {
     }
   }
 
-  // Galerie d'accueil : les images sont affichées directement.
   async function loadHomeOutfits() {
     const target = document.getElementById("home-outfits");
     if (!target) return;
@@ -305,7 +339,6 @@ const Yexio = (() => {
     }
   }
 
-  // Une Outfit ne contient qu'une image : aucun titre, aucune description.
   function outfitCard(outfit) {
     if (!outfit || !outfit.image) return "";
 
@@ -848,7 +881,6 @@ const Yexio = (() => {
       });
     }
 
-    // Galerie d'administration : uniquement les images.
     async function loadOutfits() {
       const target = document.getElementById("admin-outfits");
       if (!target) return;
@@ -898,7 +930,6 @@ const Yexio = (() => {
       }
     }
 
-    // Aperçu d'une seule photo avant publication.
     const outfitForm = document.getElementById("outfit-form");
     const outfitFiles = document.getElementById("outfit-files");
     const outfitPreview = document.getElementById("outfit-preview");
