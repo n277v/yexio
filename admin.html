@@ -1,10 +1,212 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Administration — YEXIO</title><link rel="stylesheet" href="style.css"></head><body>
-<header class="topbar"><a class="brand" href="index.html"><span class="brand-mark">Y</span> YEXIO</a><nav><a href="index.html">Accueil</a><a href="catalogue.html">Catalogue</a><a href="populaires.html">Populaires</a><a href="nouveautes.html">Nouveautés</a><a href="outfits.html">Outfits</a><a href="convertisseur.html">Convertisseur</a><a class="active" href="admin.html">Admin</a></nav></header>
-<main class="wrap page narrow"><p class="eyebrow">ESPACE PRIVÉ</p><h1>Administration</h1><p class="panel">Administration réservée au premier compte créé. Connecte-toi avec ce compte sur le site.</p>
-<p id="admin-message" role="status"></p><div id="admin-editor" hidden>
-<div class="section-head"><h2>Ajouter ou modifier un produit</h2><button class="btn secondary" id="logout" type="button">Déconnexion</button></div>
-<form id="product-form" class="panel"><input type="hidden" name="id"><label>Nom du produit<input name="title" maxlength="120" required></label><label>Catégorie<select name="category" required><option>Pull</option><option>Chaussure</option><option>T-shirt</option><option>Short</option><option>Pantalon</option><option>Casquette</option><option>Montre</option><option>Électronique</option><option>Doudoune</option><option>Veste</option><option>Accessoire</option><option>Autre</option></select></label><label>Prix<input name="price" placeholder="Ex. 25 €"></label><label>Agent<select name="agent" id="agent-select"><option value="">Aucun</option></select></label><label>Lien du produit<input name="product_url" type="url" placeholder="https://..."></label><label>URL de la photo principale<input name="image" type="url" placeholder="https://..."></label><label>Description<textarea name="description" rows="4"></textarea></label><label>Tailles<input name="sizes" placeholder="S, M, L, XL"></label><label>Couleurs<input name="colors" placeholder="Noir, blanc..."></label><label>URLs des photos QC (une par ligne)<textarea name="qc_images" rows="4"></textarea></label><button class="btn">Enregistrer le produit</button></form>
-<section class="section"><h2>Gérer les agents</h2><div class="panel"><input id="new-agent" placeholder="Nom du nouvel agent"><button id="add-agent" class="btn" type="button">Ajouter l'agent</button><ul id="agent-list"></ul></div></section>
-<section class="section"><h2>Produits existants</h2><ul id="admin-products" class="admin-list"></ul></section>
-<section class="section"><h2>Avis à modérer</h2><ul id="admin-reviews" class="admin-list"></ul></section>
-</div></main><footer>YEXIO — Administration</footer><script src="app.js"></script><script>Yexio.admin();</script></body></html>
+
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Administration — YEXIO</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="index.html">
+    <span class="brand-mark">Y</span> YEXIO
+  </a>
+  <nav>
+    <a href="index.html">Accueil</a>
+    <a href="catalogue.html">Catalogue</a>
+    <a href="populaires.html">Populaires</a>
+    <a href="nouveautes.html">Nouveautés</a>
+    <a href="outfits.html">Outfits</a>
+    <a href="convertisseur.html">Convertisseur</a>
+    <a class="active" href="admin.html">Admin</a>
+  </nav>
+</header>
+
+<main class="wrap page narrow">
+
+  <p class="eyebrow">ESPACE PRIVÉ</p>
+  <h1>Administration</h1>
+  <p class="panel">
+    Administration réservée à ton compte administrateur.
+  </p>
+
+  <p id="admin-message" role="status" aria-live="polite"></p>
+
+  <div id="admin-editor" hidden>
+
+    <!-- PRODUITS -->
+    <div class="section-head">
+      <h2>Ajouter ou modifier un produit</h2>
+      <button class="btn secondary" id="logout" type="button">
+        Déconnexion
+      </button>
+    </div>
+
+    <form id="product-form" class="panel">
+
+      <input type="hidden" name="id">
+
+      <label>Nom du produit
+        <input name="title" maxlength="120" required>
+      </label>
+
+      <label>Catégorie
+        <select name="category" required>
+          <option>Pull</option>
+          <option>Chaussure</option>
+          <option>T-shirt</option>
+          <option>Short</option>
+          <option>Pantalon</option>
+          <option>Casquette</option>
+          <option>Montre</option>
+          <option>Électronique</option>
+          <option>Doudoune</option>
+          <option>Veste</option>
+          <option>Accessoire</option>
+          <option>Autre</option>
+        </select>
+      </label>
+
+      <label>Lien Weidian du produit
+        <input name="product_url" type="url"
+          placeholder="https://weidian.com/item.html?id=..."
+          required>
+      </label>
+
+      <label>Description
+        <textarea name="description" rows="4"
+          placeholder="Description du produit..."></textarea>
+      </label>
+
+      <input type="hidden" name="image" id="main-image">
+      <input type="hidden" name="qc_images" id="qc-images">
+
+      <!-- RÉCUPÉRATION QC -->
+      <section class="section">
+        <h2>Récupération automatique QC</h2>
+        <p class="muted">
+          Récupère les photos, le prix et le poids disponibles depuis RepsAPI.
+        </p>
+
+        <button type="button" class="btn" id="find-qc">
+          <span>⌕</span> Rechercher les photos QC
+        </button>
+
+        <p id="qc-message" role="status" aria-live="polite"></p>
+
+        <div class="qc-info panel" id="qc-info" hidden>
+          <div>
+            <b>Prix original :</b>
+            <span id="qc-price">Non disponible</span>
+          </div>
+          <div>
+            <b>Poids :</b>
+            <span id="qc-weight">Non disponible</span>
+          </div>
+        </div>
+
+        <h3>Choisis ta photo principale</h3>
+        <p class="muted">
+          Clique sur une photo pour la sélectionner comme image principale.
+        </p>
+
+        <div id="qc-photo-grid" class="qc-grid"></div>
+        <p id="qc-selection-message" class="muted"></p>
+      </section>
+
+      <button class="btn" type="submit" id="save-product">
+        Publier l'article
+      </button>
+
+      <button class="btn btn-secondary" type="button" id="cancel-product">
+        Annuler
+      </button>
+
+    </form>
+
+    <!-- AGENTS -->
+    <section class="section">
+      <h2>Gérer les agents</h2>
+
+      <div class="panel">
+        <label>Nom de l'agent
+          <input id="new-agent" placeholder="Nom du nouvel agent">
+        </label>
+
+        <label>Lien modèle contenant {id}
+          <input id="new-agent-template" type="url"
+            placeholder="https://exemple.com/product/{id}">
+        </label>
+
+        <label>Lien du coupon
+          <input id="new-agent-coupon" type="url"
+            placeholder="https://...">
+        </label>
+
+        <button id="add-agent" class="btn" type="button">
+          Ajouter l'agent
+        </button>
+
+        <ul id="agent-list" class="admin-list"></ul>
+      </div>
+    </section>
+
+    <!-- OUTFITS -->
+    <section class="section">
+      <h2>Gérer les Outfits</h2>
+
+      <form id="outfit-form" class="panel">
+        <input type="hidden" name="id">
+
+        <label>Nom de l'outfit
+          <input name="title" maxlength="120" required
+            placeholder="Ex. Streetwear outfit 01">
+        </label>
+
+        <label>Description
+          <textarea name="description" rows="3"
+            placeholder="Description de la tenue..."></textarea>
+        </label>
+
+        <label>Photos de l'outfit
+          <input name="images" id="outfit-files" type="file"
+            accept="image/*" multiple required>
+        </label>
+
+        <div id="outfit-preview" class="qc-grid"></div>
+
+        <button class="btn" type="submit">
+          Publier l'outfit
+        </button>
+      </form>
+
+      <h3>Outfits publiés</h3>
+      <ul id="admin-outfits" class="admin-list"></ul>
+    </section>
+
+    <!-- PRODUITS EXISTANTS -->
+    <section class="section">
+      <h2>Produits existants</h2>
+      <ul id="admin-products" class="admin-list"></ul>
+    </section>
+
+    <!-- AVIS -->
+    <section class="section">
+      <h2>Avis à modérer</h2>
+      <ul id="admin-reviews" class="admin-list"></ul>
+    </section>
+
+  </div>
+</main>
+
+<footer>YEXIO — Administration</footer>
+
+<script src="app.js"></script>
+<script>
+  Yexio.admin();
+</script>
+
+</body>
+</html>
