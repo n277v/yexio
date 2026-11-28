@@ -1,13 +1,33 @@
+
 <!doctype html>
 <html lang="fr">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>YEXIO — Accueil</title><link rel="stylesheet" href="style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YEXIO — Accueil</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.account-actions{display:flex;align-items:center;gap:8px}
+.account-actions button{cursor:pointer;border:1px solid #7040a0;background:#21152d;color:white;padding:9px 13px;border-radius:9px}
+.account-modal{display:none;position:fixed;inset:0;background:#000c;z-index:9999;align-items:center;justify-content:center;padding:20px}
+.account-modal.open{display:flex}
+.account-box{background:#17111f;border:1px solid #7541a5;border-radius:16px;padding:25px;width:100%;max-width:380px;color:white}
+.account-box h2{margin-top:0}
+.account-box input{display:block;width:100%;box-sizing:border-box;margin:12px 0;padding:13px;border-radius:8px;border:1px solid #51405f;background:#251c30;color:white}
+.account-box button{cursor:pointer;padding:11px 15px;border:0;border-radius:8px;background:#a855f7;color:white;font-weight:bold}
+.account-box .close-account{float:right;background:transparent;color:white;font-size:20px}
+.account-box .switch-account{background:transparent;color:#c084fc;padding-left:0}
+#account-message{font-size:13px;min-height:20px;color:#d8b4fe}
+@media(max-width:700px){.topbar{flex-wrap:wrap}.topbar nav{order:3;flex-wrap:wrap}.account-actions{margin-left:auto}}
+</style>
 </head>
 <body>
+
 <div id="agent-screen" class="agent-screen">
   <div class="agent-box">
-    <div class="mark">Y</div><p class="eyebrow">BIENVENUE DANS</p><h1>YEXIO</h1>
+    <div class="mark">Y</div>
+    <p class="eyebrow">BIENVENUE DANS</p>
+    <h1>YEXIO</h1>
     <p>Choisis ton agent pour entrer dans ton univers.</p>
     <div class="agent-list">
       <button class="agent" data-agent="Nova"><span>✦</span><b>Nova</b><small>Découvertes</small></button>
@@ -16,20 +36,193 @@
     </div>
   </div>
 </div>
+
 <header class="topbar">
   <a class="brand" href="index.html"><span class="brand-mark">Y</span> YEXIO</a>
-  <nav><a class="active" href="index.html">Accueil</a><a href="catalogue.html">Catalogue</a><a href="populaires.html">Populaires</a><a href="nouveautes.html">Nouveautés</a><a href="outfits.html">Outfits</a><a href="convertisseur.html">Convertisseur</a><a href="admin.html">Admin</a></nav>
+  <nav>
+    <a class="active" href="index.html">Accueil</a>
+    <a href="catalogue.html">Catalogue</a>
+    <a href="populaires.html">Populaires</a>
+    <a href="nouveautes.html">Nouveautés</a>
+    <a href="outfits.html">Outfits</a>
+    <a href="convertisseur.html">Convertisseur</a>
+    <a href="admin.html" id="admin-link" hidden>Admin</a>
+  </nav>
+  <div class="account-actions">
+    <button id="account-open">Compte</button>
+    <button id="account-logout" hidden>Déconnexion</button>
+  </div>
   <span class="agent-label" id="agent-label">Agent : —</span>
 </header>
+
+<div class="account-modal" id="account-modal">
+  <div class="account-box">
+    <button class="close-account" id="account-close" type="button">×</button>
+    <h2 id="account-title">Créer un compte</h2>
+
+    <form id="account-form">
+      <input id="account-username" type="text" placeholder="Ton pseudo" minlength="3" maxlength="24" required>
+      <input id="account-password" type="password" placeholder="Ton mot de passe (8 caractères minimum)" minlength="8" required>
+      <button id="account-submit" type="submit">Créer mon compte</button>
+    </form>
+
+    <p id="account-message"></p>
+    <button class="switch-account" id="account-switch" type="button">Déjà un compte ? Se connecter</button>
+  </div>
+</div>
+
 <main class="wrap">
   <section class="hero">
-    <div><p class="eyebrow">TON UNIVERS COMMENCE ICI</p><h1>Explore. Découvre.<br><em>Partage.</em></h1><p class="muted">Bienvenue sur YEXIO, ton catalogue de découvertes.</p>
-    <div class="search"><span>⌕</span><input id="search" placeholder="Rechercher un article..." aria-label="Rechercher un article"></div></div>
+    <div>
+      <p class="eyebrow">TON UNIVERS COMMENCE ICI</p>
+      <h1>Explore. Découvre.<br><em>Partage.</em></h1>
+      <p class="muted">Bienvenue sur YEXIO, ton catalogue de découvertes.</p>
+      <div class="search">
+        <span>⌕</span>
+        <input id="search" placeholder="Rechercher un article..." aria-label="Rechercher un article">
+      </div>
+    </div>
     <div class="hero-symbol"><div class="orbit"></div><strong>Y</strong><i>✦</i></div>
   </section>
-  <section class="section"><div class="section-head"><div><p class="eyebrow">À DÉCOUVRIR</p><h2>Les populaires</h2></div><a href="populaires.html" class="more">Tout voir →</a></div><div id="popular-list" class="cards"></div></section>
-  <section class="section"><div class="section-head"><div><p class="eyebrow">FRAÎCHEMENT AJOUTÉ</p><h2>Nouveautés <span class="tag">NEX</span></h2></div><a href="nouveautes.html" class="more">Tout voir →</a></div><div id="new-list" class="cards"></div></section>
-  <section class="section"><div class="section-head"><div><p class="eyebrow">INSPIRATION</p><h2>Outfits</h2></div><a href="outfits.html" class="more">Voir la galerie →</a></div><div class="outfit-teaser"><div class="outfit-icon">✧</div><div><h3>Compose ton univers</h3><p class="muted">Retrouve les idées de tenues dans la galerie Outfits.</p></div><a class="btn" href="outfits.html">Explorer</a></div></section>
-</main><footer>YEXIO <span>•</span> Ton univers, tes découvertes.</footer>
-<script src="app.js"></script><script>Yexio.home();</script>
-<script>fetch('/api/user/me').then(r=>r.ok?r.json():null).then(u=>{document.querySelectorAll('a[href="admin.html"]').forEach(a=>a.hidden=!(u&&u.isAdmin));}).catch(()=>document.querySelectorAll('a[href="admin.html"]').forEach(a=>a.hidden=true));</script></body></html>
+
+  <section class="section">
+    <div class="section-head">
+      <div><p class="eyebrow">À DÉCOUVRIR</p><h2>Les populaires</h2></div>
+      <a href="populaires.html" class="more">Tout voir →</a>
+    </div>
+    <div id="popular-list" class="cards"></div>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <div><p class="eyebrow">FRAÎCHEMENT AJOUTÉ</p><h2>Nouveautés <span class="tag">NEX</span></h2></div>
+      <a href="nouveautes.html" class="more">Tout voir →</a>
+    </div>
+    <div id="new-list" class="cards"></div>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <div><p class="eyebrow">INSPIRATION</p><h2>Outfits</h2></div>
+      <a href="outfits.html" class="more">Voir la galerie →</a>
+    </div>
+    <div class="outfit-teaser">
+      <div class="outfit-icon">✧</div>
+      <div><h3>Compose ton univers</h3><p class="muted">Retrouve les idées de tenues dans la galerie Outfits.</p></div>
+      <a class="btn" href="outfits.html">Explorer</a>
+    </div>
+  </section>
+</main>
+
+<footer>YEXIO <span>•</span> Ton univers, tes découvertes.</footer>
+
+<script src="app.js"></script>
+<script>Yexio.home();</script>
+
+<script>
+let accountMode = "register";
+
+const modal = document.getElementById("account-modal");
+const form = document.getElementById("account-form");
+const title = document.getElementById("account-title");
+const submit = document.getElementById("account-submit");
+const switchButton = document.getElementById("account-switch");
+const message = document.getElementById("account-message");
+
+function setAccountMode(mode) {
+  accountMode = mode;
+  const registering = mode === "register";
+  title.textContent = registering ? "Créer un compte" : "Se connecter";
+  submit.textContent = registering ? "Créer mon compte" : "Me connecter";
+  switchButton.textContent = registering
+    ? "Déjà un compte ? Se connecter"
+    : "Pas encore de compte ? S'inscrire";
+  message.textContent = "";
+}
+
+switchButton.addEventListener("click", () => {
+  setAccountMode(accountMode === "register" ? "login" : "register");
+});
+
+document.getElementById("account-open").addEventListener("click", () => {
+  modal.classList.add("open");
+});
+
+document.getElementById("account-close").addEventListener("click", () => {
+  modal.classList.remove("open");
+});
+
+modal.addEventListener("click", event => {
+  if (event.target === modal) modal.classList.remove("open");
+});
+
+async function refreshAccount() {
+  try {
+    const response = await fetch("/api/user/me");
+    const user = response.ok ? await response.json() : null;
+
+    document.getElementById("admin-link").hidden = !(user && user.isAdmin);
+    document.getElementById("account-logout").hidden = !user;
+    document.getElementById("account-open").textContent =
+      user ? user.username : "Compte";
+  } catch {
+    document.getElementById("admin-link").hidden = true;
+  }
+}
+
+form.addEventListener("submit", async event => {
+  event.preventDefault();
+  message.textContent = "Chargement...";
+
+  const username = document.getElementById("account-username").value.trim();
+  const password = document.getElementById("account-password").value;
+
+  try {
+    const response = await fetch(
+      accountMode === "register" ? "/api/register" : "/api/user/login",
+      {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({username, password})
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      message.textContent = data.error || "Une erreur est survenue.";
+      return;
+    }
+
+    message.textContent = data.isAdmin
+      ? "Compte administrateur créé. Bienvenue !"
+      : "Connexion réussie !";
+
+    await refreshAccount();
+
+    setTimeout(() => {
+      modal.classList.remove("open");
+      form.reset();
+      message.textContent = "";
+    }, 1200);
+
+  } catch {
+    message.textContent = "Impossible de contacter le serveur.";
+  }
+});
+
+document.getElementById("account-logout").addEventListener("click", async () => {
+  try {
+    await fetch("/api/user/logout", {method:"POST"});
+    await fetch("/api/logout", {method:"POST"});
+    await refreshAccount();
+    message.textContent = "Tu es déconnecté.";
+  } catch {
+    alert("La déconnexion a échoué.");
+  }
+});
+
+refreshAccount();
+</script>
+</body>
+</html>
