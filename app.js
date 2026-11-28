@@ -327,22 +327,68 @@ const Yexio = (() => {
     }
   }
 
+  // Récupération des photos QC : ancien format RepsAPI + formats imbriqués.
   function collectImageUrls(data) {
-    const found = new Set();
+    const urls = new Set();
     const seen = new Set();
 
+    function add(item) {
+      if (typeof item === "string") {
+        if (/^https:\/\//i.test(item)) urls.add(item);
+        return;
+      }
+
+      if (!item || typeof item !== "object") return;
+
+      if (Array.isArray(item)) {
+        item.forEach(add);
+        return;
+      }
+
+      for (const key of [
+        "url",
+        "image",
+        "src",
+        "photo",
+        "original_url",
+        "thumbnail"
+      ]) {
+        if (typeof item[key] === "string" && /^https:\/\//i.test(item[key])) {
+          urls.add(item[key]);
+        }
+      }
+    }
+
+    // Ancien format RepsAPI
+    if (Array.isArray(data?.listing_photos)) {
+      data.listing_photos.forEach(add);
+    }
+
+    if (Array.isArray(data?.batches)) {
+      data.batches.forEach(batch => {
+        if (Array.isArray(batch?.photos)) {
+          batch.photos.forEach(add);
+        }
+      });
+    }
+
+    // Recherche complémentaire dans les autres formats de réponse.
     function walk(value) {
       if (!value || typeof value !== "object" || seen.has(value)) return;
       seen.add(value);
 
       if (Array.isArray(value)) {
-        value.forEach(walk);
+        value.forEach(item => {
+          add(item);
+          if (item && typeof item === "object") walk(item);
+        });
         return;
       }
 
-      for (const [key,val] of Object.entries(value)) {
-        if (typeof val === "string" && /^(image|images|photo|photos|url|src|picture|pictures|qc)/i.test(key)) {
-          if (/^https?:\/\//i.test(val)) found.add(val);
+      for (const [key, val] of Object.entries(value)) {
+        if (typeof val === "string" &&
+            /^(image|images|photo|photos|url|src|picture|pictures|qc|original_url|thumbnail)/i.test(key)) {
+          if (/^https:\/\//i.test(val)) urls.add(val);
         } else if (val && typeof val === "object") {
           walk(val);
         }
@@ -350,7 +396,8 @@ const Yexio = (() => {
     }
 
     walk(data);
-    return [...found].slice(0,30);
+
+    return [...urls].slice(0, 30);
   }
 
   async function admin() {
@@ -538,15 +585,18 @@ const Yexio = (() => {
       qcButton.onclick = async () => {
         const url = form.elements.product_url.value.trim();
         const output = document.getElementById("qc-result");
+
         if (!url) {
           output.textContent = "Ajoute d'abord le lien Weidian.";
           return;
         }
 
         output.textContent = "Recherche des photos QC...";
+
         try {
           const data = await api("/api/qc?url=" + encodeURIComponent(url));
           const images = collectImageUrls(data);
+
           if (!images.length) {
             output.textContent = "RepsAPI a répondu, mais je n'ai pas trouvé de liens de photos reconnus dans sa réponse.";
             return;
