@@ -76,6 +76,18 @@ try {
   db.prepare("ALTER TABLE agents ADD COLUMN url_template TEXT NOT NULL DEFAULT ''").run();
 } catch {}
 
+try {
+  db.prepare("ALTER TABLE agents ADD COLUMN coupon_url TEXT NOT NULL DEFAULT ''").run();
+} catch {}
+
+try {
+  db.prepare("ALTER TABLE products ADD COLUMN weight_g REAL").run();
+} catch {}
+
+try {
+  db.prepare("ALTER TABLE products ADD COLUMN weight_source TEXT NOT NULL DEFAULT ''").run();
+} catch {}
+
 // Si aucun administrateur n'existe, promouvoir le premier compte.
 if (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role='admin'").get().n === 0) {
   const first = db.prepare("SELECT id FROM users ORDER BY id ASC LIMIT 1").get();
@@ -88,7 +100,6 @@ if (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role='admin'").get().n ===
 db.prepare("DELETE FROM agents WHERE name IN ('Nova','Shadow','Pixel')").run();
 
 // Ajouter Boonbuy uniquement si aucun agent n'existe.
-// Cela ne bloque jamais l'accès au site si la liste est vide.
 const agentCount = db.prepare("SELECT COUNT(*) AS total FROM agents").get();
 
 if (agentCount.total === 0) {
@@ -192,6 +203,16 @@ function validAgentTemplate(template) {
   }
 }
 
+function validCouponUrl(value) {
+  if (!value) return true;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 app.get("/api/status", (_req, res) => {
   res.json({ success: true, message: "YEXIO fonctionne !" });
 });
@@ -200,12 +221,15 @@ app.get("/api/categories", (_req, res) => res.json(categories));
 
 // Agents
 app.get("/api/agents", (_req, res) => {
-  res.json(db.prepare("SELECT id,name,url_template FROM agents ORDER BY name").all());
+  res.json(
+    db.prepare("SELECT id,name,url_template,coupon_url FROM agents ORDER BY name").all()
+  );
 });
 
 app.post("/api/agents", adminOnly, (req, res) => {
   const name = clean(req.body.name, 80);
   const template = clean(req.body.url_template, 1000);
+  const couponUrl = clean(req.body.coupon_url, 1000);
 
   if (!name) return res.status(400).json({ error: "Nom obligatoire." });
   if (!validAgentTemplate(template)) {
@@ -213,9 +237,14 @@ app.post("/api/agents", adminOnly, (req, res) => {
       error: "Le modèle doit être une URL HTTPS contenant {id}."
     });
   }
+  if (!validCouponUrl(couponUrl)) {
+    return res.status(400).json({ error: "Le lien de réduction doit être une URL HTTPS." });
+  }
 
   try {
-    db.prepare("INSERT INTO agents(name,url_template) VALUES(?,?)").run(name, template);
+    db.prepare(
+      "INSERT INTO agents(name,url_template,coupon_url) VALUES(?,?,?)"
+    ).run(name, template, couponUrl);
     res.json({ success: true });
   } catch {
     res.status(409).json({ error: "Cet agent existe déjà." });
@@ -225,15 +254,19 @@ app.post("/api/agents", adminOnly, (req, res) => {
 app.put("/api/agents/:id", adminOnly, (req, res) => {
   const name = clean(req.body.name, 80);
   const template = clean(req.body.url_template, 1000);
+  const couponUrl = clean(req.body.coupon_url, 1000);
 
   if (!name || !validAgentTemplate(template)) {
     return res.status(400).json({ error: "Nom ou modèle d'URL invalide." });
   }
+  if (!validCouponUrl(couponUrl)) {
+    return res.status(400).json({ error: "Le lien de réduction doit être une URL HTTPS." });
+  }
 
   try {
     const info = db.prepare(
-      "UPDATE agents SET name=?,url_template=? WHERE id=?"
-    ).run(name, template, Number(req.params.id));
+      "UPDATE agents SET name=?,url_template=?,coupon_url=? WHERE id=?"
+    ).run(name, template, couponUrl, Number(req.params.id));
 
     if (!info.changes) return res.status(404).json({ error: "Agent introuvable." });
     res.json({ success: true });
@@ -262,6 +295,10 @@ app.post("/api/register", authLimit, async (req, res) => {
     return res.status(400).json({
       error: "Le mot de passe doit contenir au moins 8 caractères."
     });
+  }
+
+  if (!process.env.JWT_SECRET) {
+    return res.status(503).json({ error: "JWT_SECRET n'est pas configurée." });
   }
 
   try {
@@ -312,6 +349,11 @@ app.post("/api/register", authLimit, async (req, res) => {
 app.post("/api/user/login", authLimit, async (req, res) => {
   const username = clean(req.body.username, 24);
   const password = String(req.body.password || "");
+
+  if (!process.env.JWT_SECRET) {
+    return res.status(503).json({ error: "JWT_SECRET n'est pas configurée." });
+  }
+
   const user = db.prepare("SELECT * FROM users WHERE username=?").get(username);
 
   if (!user || !(await bcrypt.compare(password, user.password_hash))) {
@@ -408,9 +450,14 @@ app.post("/api/products", adminOnly, (req, res) => {
     return res.status(400).json({ error: "Titre et catégorie valides obligatoires." });
   }
 
+  const weight = Number(b.weight_g);
+  const weightValue = Number.isFinite(weight) && weight > 0 ? weight : null;
+
   const info = db.prepare(`
-    INSERT INTO products(title,category,price,product_url,image,description,qc_images)
-    VALUES(?,?,?,?,?,?,?)
+    INSERT INTO products(
+      title,category,price,product_url,image,description,qc_images,weight_g,weight_source
+    )
+    VALUES(?,?,?,?,?,?,?,?,?)
   `).run(
     clean(b.title, 120),
     b.category,
@@ -418,7 +465,9 @@ app.post("/api/products", adminOnly, (req, res) => {
     clean(b.product_url, 1000),
     clean(b.image, 1000),
     clean(b.description, 3000),
-    JSON.stringify(Array.isArray(b.qc_images) ? b.qc_images.slice(0, 30) : [])
+    JSON.stringify(Array.isArray(b.qc_images) ? b.qc_images.slice(0, 30) : []),
+    weightValue,
+    clean(b.weight_source, 30)
   );
 
   res.json({ success: true, id: info.lastInsertRowid });
@@ -431,9 +480,13 @@ app.put("/api/products/:id", adminOnly, (req, res) => {
     return res.status(400).json({ error: "Titre et catégorie valides obligatoires." });
   }
 
+  const weight = Number(b.weight_g);
+  const weightValue = Number.isFinite(weight) && weight > 0 ? weight : null;
+
   const info = db.prepare(`
     UPDATE products
-    SET title=?,category=?,price=?,product_url=?,image=?,description=?,qc_images=?
+    SET title=?,category=?,price=?,product_url=?,image=?,description=?,qc_images=?,
+        weight_g=?,weight_source=?
     WHERE id=?
   `).run(
     clean(b.title, 120),
@@ -443,6 +496,8 @@ app.put("/api/products/:id", adminOnly, (req, res) => {
     clean(b.image, 1000),
     clean(b.description, 3000),
     JSON.stringify(Array.isArray(b.qc_images) ? b.qc_images.slice(0, 30) : []),
+    weightValue,
+    clean(b.weight_source, 30),
     Number(req.params.id)
   );
 
@@ -495,19 +550,22 @@ app.patch("/api/admin/reviews/:id", adminOnly, (req, res) => {
   res.json({ success: true });
 });
 
+// Vérifie les URL Weidian autorisées
+function isWeidianUrl(value) {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" &&
+      /(^|\.)weidian\.com$/i.test(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 // Récupération des photos QC via RepsAPI
 app.get("/api/qc", async (req, res) => {
   const url = String(req.query.url || "");
-  let parsed;
 
-  try {
-    parsed = new URL(url);
-  } catch {
-    return res.status(400).json({ error: "URL invalide." });
-  }
-
-  if (parsed.protocol !== "https:" ||
-      !/(^|\.)weidian\.com$/i.test(parsed.hostname)) {
+  if (!isWeidianUrl(url)) {
     return res.status(400).json({
       error: "Seuls les liens Weidian HTTPS sont acceptés."
     });
@@ -531,6 +589,78 @@ app.get("/api/qc", async (req, res) => {
 
     const data = await response.json();
     res.status(response.status).json(data);
+  } catch {
+    res.status(502).json({ error: "Impossible de contacter RepsAPI." });
+  }
+});
+
+// Récupération du prix et du poids via RepsAPI
+app.get("/api/lookup", async (req, res) => {
+  const url = String(req.query.url || "");
+
+  if (!isWeidianUrl(url)) {
+    return res.status(400).json({
+      error: "Seuls les liens Weidian HTTPS sont acceptés."
+    });
+  }
+
+  if (!process.env.REPSAPI_KEY) {
+    return res.status(503).json({
+      error: "REPSAPI_KEY n'est pas configurée sur le serveur."
+    });
+  }
+
+  try {
+    const response = await fetch(
+      "https://repsapi.pl/v1/lookup?url=" +
+        encodeURIComponent(url) + "&currency=EUR",
+      {
+        headers: {
+          Authorization: "Bearer " + process.env.REPSAPI_KEY
+        }
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      return res.status(response.status).json(data);
+    }
+
+    const measuredWeight = Number(data?.warehouse?.weight_g);
+    const estimatedWeight = Number(data?.weight_estimate?.grams);
+
+    const weight = Number.isFinite(measuredWeight) && measuredWeight > 0
+      ? measuredWeight
+      : Number.isFinite(estimatedWeight) && estimatedWeight > 0
+        ? estimatedWeight
+        : null;
+
+    const weightSource = weight === null
+      ? ""
+      : measuredWeight > 0
+        ? "measured"
+        : "estimated";
+
+    const priceLow = Number(data?.price?.low);
+    const priceHigh = Number(data?.price?.high);
+    const localPrice = Number(data?.price_local);
+
+    const price = Number.isFinite(localPrice) && localPrice > 0
+      ? localPrice
+      : Number.isFinite(priceLow) && priceLow > 0
+        ? priceLow
+        : Number.isFinite(priceHigh) && priceHigh > 0
+          ? priceHigh
+          : null;
+
+    res.json({
+      success: true,
+      price,
+      weight_g: weight,
+      weight_source: weightSource,
+      raw: data
+    });
   } catch {
     res.status(502).json({ error: "Impossible de contacter RepsAPI." });
   }
