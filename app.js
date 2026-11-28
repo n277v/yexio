@@ -1,3 +1,4 @@
+
 const Yexio = (() => {
   const CATS = [
     "Pull", "Chaussure", "T-shirt", "Short", "Pantalon",
@@ -367,7 +368,8 @@ const Yexio = (() => {
       target.textContent = e.message;
     }
   }
-    async function product() {
+
+  async function product() {
     await initCurrency();
 
     const id = new URLSearchParams(location.search).get("id");
@@ -905,7 +907,8 @@ const Yexio = (() => {
         };
       });
     }
-        // Import d'une fiche produit ChinaGrails.
+
+    // Import d'un produit Weidian avec recherche de correspondance ChinaGrails.
     // Les données sont ajoutées au formulaire, sans sauvegarde automatique.
     function setupChinaGrailsImport() {
       const form = document.getElementById("product-form");
@@ -924,23 +927,28 @@ const Yexio = (() => {
         "margin:20px 0;padding:20px;border:1px solid #444;border-radius:12px";
 
       panel.innerHTML = `
-        <h2>Import automatique ChinaGrails</h2>
+        <h2>Import produit Weidian + ChinaGrails</h2>
         <p class="muted">
-          Colle le lien d'une fiche produit. Les informations trouvées
-          seront ajoutées au formulaire sans publier le produit.
+          Colle un lien Weidian. Yexio recherchera une correspondance
+          sur ChinaGrails et remplira le formulaire si elle est trouvée.
+          Rien ne sera enregistré automatiquement.
         </p>
+
         <label for="chinagrails-product-url">
-          Lien de la fiche ChinaGrails
+          Lien du produit Weidian
         </label>
+
         <input
           id="chinagrails-product-url"
           type="url"
-          placeholder="https://chinagrails.com/..."
+          placeholder="https://weidian.com/item.html?itemID=..."
           style="width:100%;margin:8px 0"
         >
+
         <button class="btn" type="button" id="chinagrails-import-button">
-          Récupérer les informations
+          Rechercher le produit
         </button>
+
         <p id="chinagrails-import-status" aria-live="polite"></p>
       `;
 
@@ -954,7 +962,7 @@ const Yexio = (() => {
         const url = input.value.trim();
 
         if (!url) {
-          status.textContent = "Colle d'abord le lien ChinaGrails.";
+          status.textContent = "Colle d'abord un lien Weidian.";
           return;
         }
 
@@ -969,38 +977,60 @@ const Yexio = (() => {
 
         if (
           parsed.protocol !== "https:" ||
-          !/(^|\.)chinagrails\.com$/i.test(parsed.hostname)
+          !/(^|\.)weidian\.com$/i.test(parsed.hostname) ||
+          !parsed.searchParams.get("itemID")
         ) {
           status.textContent =
-            "Entre un lien HTTPS provenant de chinagrails.com.";
+            "Entre un lien Weidian HTTPS valide contenant un itemID.";
           return;
         }
 
         button.disabled = true;
-        button.textContent = "Récupération...";
-        status.textContent = "Lecture de la fiche ChinaGrails...";
+        button.textContent = "Recherche en cours...";
+        status.textContent =
+          "Recherche d'une correspondance sur ChinaGrails...";
 
         try {
           const data = await api(
             "/api/chinagrails-import?url=" + encodeURIComponent(url)
           );
 
+          if (data.matched === false) {
+            if (form.elements.product_url) {
+              form.elements.product_url.value = url;
+            }
+
+            status.textContent =
+              "Aucune correspondance ChinaGrails trouvée. " +
+              "Le lien Weidian est conservé dans le formulaire. " +
+              "Tu peux essayer la récupération des données avec le bouton QC.";
+            return;
+          }
+
           const p = data.product || data;
 
-          if (
-            !p ||
-            (
-              !p.title &&
-              !p.image &&
-              !p.price &&
-              !p.description &&
-              !(p.qc_images || []).length
-            )
-          ) {
-            throw new Error(
-              data.message ||
-              "Aucune information produit exploitable n'a été trouvée."
-            );
+          if (!p || typeof p !== "object") {
+            throw new Error("Réponse produit invalide.");
+          }
+
+          const hasData = Boolean(
+            p.title ||
+            p.image ||
+            (p.price !== null && p.price !== undefined && p.price !== "") ||
+            p.description ||
+            (p.weight_g !== null && p.weight_g !== undefined && p.weight_g !== "") ||
+            (Array.isArray(p.qc_images) && p.qc_images.length)
+          );
+
+          if (form.elements.product_url) {
+            form.elements.product_url.value = url;
+          }
+
+          if (!hasData) {
+            status.textContent =
+              "Correspondance trouvée, mais aucune information exploitable. " +
+              "Le lien Weidian est conservé.";
+            return;
           }
 
           if (p.title && form.elements.title) {
@@ -1029,10 +1059,6 @@ const Yexio = (() => {
             form.elements.description.value = p.description;
           }
 
-          if (form.elements.product_url) {
-            form.elements.product_url.value = p.product_url || url;
-          }
-
           if (
             Array.isArray(p.qc_images) &&
             form.elements.qc_images
@@ -1042,12 +1068,16 @@ const Yexio = (() => {
               .map(value => value.trim())
               .filter(Boolean);
 
+            const incoming = p.qc_images.filter(
+              value => typeof value === "string" &&
+                /^https:\/\//i.test(value)
+            );
+
             form.elements.qc_images.value = [
-              ...new Set([...current, ...p.qc_images])
+              ...new Set([...current, ...incoming])
             ].join("\n");
           }
 
-          // Le poids n'est rempli que si le serveur a trouvé une valeur.
           if (
             p.weight_g !== null &&
             p.weight_g !== undefined &&
@@ -1072,7 +1102,7 @@ const Yexio = (() => {
               : null,
             p.image ? "image principale" : null,
             Array.isArray(p.qc_images) && p.qc_images.length
-              ? `${p.qc_images.length} photo(s)`
+              ? `${p.qc_images.length} photo(s) QC`
               : null,
             p.description ? "description" : null,
             p.weight_g !== null &&
@@ -1082,16 +1112,20 @@ const Yexio = (() => {
               : null
           ].filter(Boolean);
 
-          status.textContent = found.length
-            ? "Informations récupérées : " +
-              found.join(", ") +
-              ". Vérifie le formulaire puis clique sur « Enregistrer le produit »."
-            : "Fiche lue, mais aucune information produit exploitable n'a été trouvée.";
+          status.textContent =
+            "Correspondance trouvée ! Informations récupérées : " +
+            found.join(", ") +
+            ". Vérifie le formulaire avant de l'enregistrer.";
         } catch (e) {
-          status.textContent = e.message;
+          status.textContent =
+            "Erreur pendant la recherche : " + e.message;
+
+          if (form.elements.product_url) {
+            form.elements.product_url.value = url;
+          }
         } finally {
           button.disabled = false;
-          button.textContent = "Récupérer les informations";
+          button.textContent = "Rechercher le produit";
         }
       };
     }
@@ -1358,62 +1392,39 @@ const Yexio = (() => {
 
     try {
       await show();
-    } catch {
-      say(
-        "Accès réservé au premier compte créé. Connecte-toi avec ce compte sur le site."
-      );
+    } catch (e) {
+      say("Impossible de charger l’administration : " + e.message);
     }
 
     const form = document.getElementById("product-form");
 
     if (form) {
-      form.onsubmit = async e => {
+      form.onsubmit = async (e) => {
         e.preventDefault();
 
-        const b = Object.fromEntries(new FormData(form).entries());
-
-        b.qc_images = (b.qc_images || "")
-          .split(/\n/)
-          .map(x => x.trim())
-          .filter(Boolean);
-
-        const weightValue = form.elements.weight?.value;
-
-        b.weight_g =
-          weightValue === "" || weightValue === undefined
-            ? null
-            : Number(weightValue);
-
-        b.weight_source =
-          form.elements.weight_source?.value || "manual";
-
-        b.price = formatPrice(b.price);
-
-        const id = form.elements.id.value;
-
-        delete b.id;
-        delete b.weight;
+        const data = Object.fromEntries(new FormData(form).entries());
 
         try {
-          await api(
-            id ? "/api/products/" + id : "/api/products",
-            {
-              method: id ? "PUT" : "POST",
-              body: JSON.stringify(b)
-            }
-          );
+          const id = data.id;
+          delete data.id;
 
-          form.reset();
-          form.elements.id.value = "";
-
-          if (form.elements.weight_source) {
-            form.elements.weight_source.value = "manual";
+          if (id) {
+            await api(`/api/products/${encodeURIComponent(id)}`, {
+              method: "PUT",
+              body: data
+            });
+          } else {
+            await api("/api/products", {
+              method: "POST",
+              body: data
+            });
           }
 
-          say("Article enregistré.");
-          await loadProducts();
+          say("Produit enregistré.");
+          form.reset();
+          await show();
         } catch (err) {
-          say(err.message);
+          say("Erreur lors de l’enregistrement : " + err.message);
         }
       };
     }
@@ -1422,160 +1433,82 @@ const Yexio = (() => {
 
     if (addAgent) {
       addAgent.onclick = async () => {
-        const name =
-          document.getElementById("new-agent").value.trim();
+        const name = document.getElementById("agent-name")?.value?.trim();
+        const url = document.getElementById("agent-url")?.value?.trim();
 
-        const url_template =
-          document.getElementById("new-agent-template").value.trim();
-
-        const coupon_url =
-          document.getElementById("new-agent-coupon")?.value.trim() || "";
-
-        const editId = addAgent.dataset.editId;
+        if (!name || !url) {
+          say("Renseigne le nom et le lien de l’agent.");
+          return;
+        }
 
         try {
-          await api(
-            editId ? "/api/agents/" + editId : "/api/agents",
-            {
-              method: editId ? "PUT" : "POST",
-              body: JSON.stringify({
-                name,
-                url_template,
-                coupon_url
-              })
-            }
-          );
+          await api("/api/agents", {
+            method: "POST",
+            body: { name, url }
+          });
 
-          document.getElementById("new-agent").value = "";
-          document.getElementById("new-agent-template").value = "";
-
-          const couponField =
-            document.getElementById("new-agent-coupon");
-
-          if (couponField) couponField.value = "";
-
-          delete addAgent.dataset.editId;
-          addAgent.textContent = "Ajouter l'agent";
-
-          say("Agent enregistré.");
+          say("Agent ajouté.");
           await loadAgents();
-        } catch (e) {
-          say(e.message);
+        } catch (err) {
+          say("Erreur : " + err.message);
         }
       };
     }
 
-    document.getElementById("logout")?.addEventListener(
-      "click",
-      async () => {
-        await api("/api/logout", { method: "POST" });
-        location.reload();
-      }
-    );
+    const logout = document.getElementById("logout");
 
-    const qcButton = document.getElementById("fetch-qc");
+    if (logout) {
+      logout.onclick = async () => {
+        try {
+          await api("/api/logout", { method: "POST" });
+          location.href = "/login";
+        } catch (err) {
+          say("Erreur de déconnexion : " + err.message);
+        }
+      };
+    }
+
+    const qcButton = document.getElementById("qc-button");
 
     if (qcButton) {
       qcButton.onclick = async () => {
-        const url = form.elements.product_url.value.trim();
-        const output = document.getElementById("qc-result");
+        const url = form?.elements?.product_url?.value?.trim();
 
         if (!url) {
-          output.textContent =
-            "Ajoute d'abord le lien Weidian.";
+          say("Ajoute d’abord le lien du produit.");
           return;
         }
 
-        output.textContent =
-          "Recherche de l'image principale, des photos QC, du prix et du poids...";
+        say("Recherche des images et des QC…");
 
         const results = await Promise.allSettled([
-          api("/api/product-image?url=" + encodeURIComponent(url)),
-          api("/api/qc?url=" + encodeURIComponent(url)),
-          api("/api/lookup?url=" + encodeURIComponent(url))
+          api(`/api/product-image?url=${encodeURIComponent(url)}`),
+          api(`/api/qc?url=${encodeURIComponent(url)}`),
+          api(`/api/lookup?url=${encodeURIComponent(url)}`)
         ]);
 
-        const messages = [];
+        const images = [];
 
-        if (results[0].status === "fulfilled") {
-          const data = results[0].value;
+        for (const result of results) {
+          if (result.status !== "fulfilled") continue;
 
-          if (data.image && form.elements.image) {
-            form.elements.image.value = data.image;
-            messages.push("Image principale récupérée");
-          } else {
-            messages.push("Image principale non trouvée");
-          }
-        } else {
-          messages.push(
-            "Image principale : " + results[0].reason.message
-          );
+          const data = result.value;
+          images.push(...collectImageUrls(data));
         }
 
-        if (results[1].status === "fulfilled") {
-          const images = collectImageUrls(results[1].value);
+        const uniqueImages = [...new Set(images)];
 
-          if (images.length) {
-            const field = form.elements.qc_images;
+        if (uniqueImages.length) {
+          const qcField = form?.elements?.qc_images;
 
-            const existing = field.value
-              .split(/\n/)
-              .map(x => x.trim())
-              .filter(Boolean);
-
-            field.value = [
-              ...new Set([...existing, ...images])
-            ].join("\n");
-
-            messages.push(images.length + " photo(s) QC ajoutée(s)");
-          } else {
-            messages.push("Aucune photo QC reconnue");
+          if (qcField) {
+            qcField.value = uniqueImages.join("\n");
           }
+
+          say(`${uniqueImages.length} image(s) trouvée(s). Vérifie-les avant d’enregistrer.`);
         } else {
-          messages.push(
-            "Photos QC : " + results[1].reason.message
-          );
+          say("Aucune image QC trouvée. Tu peux vérifier le lien et réessayer.");
         }
-
-        if (results[2].status === "fulfilled") {
-          const data = results[2].value;
-
-          if (
-            data.price !== null &&
-            data.price !== undefined &&
-            data.price !== ""
-          ) {
-            form.elements.price.value = formatPrice(data.price);
-            messages.push("Prix récupéré en yuans");
-          } else {
-            messages.push("Prix non trouvé");
-          }
-
-          if (
-            data.weight_g !== null &&
-            data.weight_g !== undefined &&
-            Number(data.weight_g) > 0
-          ) {
-            if (form.elements.weight) {
-              form.elements.weight.value = data.weight_g;
-            }
-
-            if (form.elements.weight_source) {
-              form.elements.weight_source.value =
-                data.weight_source || "estimated";
-            }
-
-            messages.push("Poids récupéré : " + data.weight_g + " g");
-          } else {
-            messages.push("Poids non trouvé");
-          }
-        } else {
-          messages.push(
-            "Prix/poids : " + results[2].reason.message
-          );
-        }
-
-        output.textContent = messages.join(" · ");
       };
     }
 
@@ -1584,79 +1517,34 @@ const Yexio = (() => {
   }
 
   async function converter() {
-    await initCurrency();
+    const input = document.getElementById("convert-url");
+    const button = document.getElementById("convert-button");
+    const output = document.getElementById("convert-result");
 
-    const button = document.getElementById("convert");
-
-    if (!button) return;
-
-    const output = document.getElementById("converted");
-    const input = document.getElementById("url");
-    const agentSelect = document.getElementById("converter-agent");
-
-    try {
-      const agents = await getAgents();
-
-      if (agentSelect) {
-        agentSelect.innerHTML = agents.map(a => `
-          <option value="${esc(a.id)}">${esc(a.name)}</option>
-        `).join("");
-      }
-    } catch (e) {
-      if (output) {
-        output.hidden = false;
-        output.textContent = e.message;
-      }
-    }
+    if (!input || !button || !output) return;
 
     button.onclick = async () => {
+      const url = input.value.trim();
+
+      if (!url) {
+        output.textContent = "Ajoute un lien à convertir.";
+        return;
+      }
+
+      button.disabled = true;
+      output.textContent = "Conversion en cours…";
+
       try {
-        const agents = await getAgents();
-        const chosen = selectedAgent();
+        const result = await api("/api/convert", {
+          method: "POST",
+          body: { url }
+        });
 
-        const agent = agentSelect
-          ? agents.find(a => String(a.id) === agentSelect.value)
-          : chosen && agents.find(
-              a => String(a.id) === String(chosen.id)
-            );
-
-        if (!agent) {
-          throw new Error(
-            "Choisis un agent sur la page d'accueil ou dans la liste."
-          );
-        }
-
-        const converted = convertUrl(input.value.trim(), agent);
-
-        output.hidden = false;
-
-        output.innerHTML = `
-          <p><b>Lien converti pour ${esc(agent.name)} :</b></p>
-          <a href="${esc(converted)}" target="_blank" rel="noopener noreferrer">
-            ${esc(converted)}
-          </a>
-          ${couponLink(agent)}
-          <p>
-            <button class="btn" type="button" id="copy-converted">
-              Copier le lien
-            </button>
-          </p>
-        `;
-
-        document.getElementById("copy-converted").onclick = async () => {
-          try {
-            await navigator.clipboard.writeText(converted);
-
-            document.getElementById("copy-converted").textContent =
-              "Copié !";
-          } catch {
-            document.getElementById("copy-converted").textContent =
-              "Copie impossible sur cet appareil.";
-          }
-        };
-      } catch (e) {
-        output.hidden = false;
-        output.textContent = e.message;
+        output.textContent = result.url || result.converted_url || "Conversion terminée.";
+      } catch (err) {
+        output.textContent = "Erreur : " + err.message;
+      } finally {
+        button.disabled = false;
       }
     };
   }
