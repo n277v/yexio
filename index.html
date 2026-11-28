@@ -8,7 +8,6 @@
 <link rel="stylesheet" href="style.css">
 
 <style>
-/* Catégories de la page d'accueil */
 .home-categories {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
@@ -47,10 +46,6 @@
 .category-error {
   grid-column: 1 / -1;
   color: #aaa;
-}
-
-#discord-link[hidden] {
-  display: none;
 }
 
 @media (max-width: 600px) {
@@ -118,7 +113,11 @@
       Créer un compte
     </button>
 
-    <a class="btn btn-secondary" id="discord-link" href="#" hidden>
+    <a class="btn btn-secondary"
+       id="discord-link"
+       href="https://discord.gg/52nMRrAh2c"
+       target="_blank"
+       rel="noopener noreferrer">
       Discord
     </a>
   </div>
@@ -348,41 +347,6 @@
     window.dispatchEvent(new CustomEvent("yexio:currencychange", {
       detail: { currency: currency.value }
     }));
-  });
-
-  // Lien Discord
-  function updateDiscordLink() {
-    const discord = $("discord-link");
-    const savedLink = localStorage.getItem("yexio_discord_url");
-
-    if (savedLink) {
-      try {
-        const url = new URL(savedLink);
-
-        if (url.protocol === "https:" &&
-            (url.hostname === "discord.gg" ||
-             url.hostname === "www.discord.gg" ||
-             url.hostname === "discord.com" ||
-             url.hostname === "www.discord.com")) {
-          discord.href = url.href;
-          discord.hidden = false;
-          discord.target = "_blank";
-          discord.rel = "noopener noreferrer";
-          return;
-        }
-      } catch {}
-    }
-
-    discord.hidden = true;
-    discord.removeAttribute("href");
-  }
-
-  updateDiscordLink();
-
-  window.addEventListener("storage", event => {
-    if (event.key === "yexio_discord_url") {
-      updateDiscordLink();
-    }
   });
 
   // Fenêtre de compte
