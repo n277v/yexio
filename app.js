@@ -2,7 +2,6 @@
 const Yexio = (() => {
   const CATS = ["Pull","Chaussure","T-shirt","Short","Pantalon","Casquette","Montre","Électronique","Doudoune","Veste","Accessoire","Autre"];
 
-  // DEVISES : les prix enregistrés sont toujours en yuans.
   let currentCurrency = localStorage.getItem("yexio_currency") || "EUR";
   let currencyRates = { CNY: 1, EUR: 0.13, USD: 0.14 };
   let currencyPromise = null;
@@ -45,10 +44,7 @@ const Yexio = (() => {
       return "Prix non renseigné";
     }
 
-    const normalized = String(value)
-      .replace(",", ".")
-      .replace(/[^\d.-]/g, "");
-
+    const normalized = String(value).replace(",", ".").replace(/[^\d.-]/g, "");
     const amount = Number(normalized);
 
     if (!Number.isFinite(amount)) return String(value);
@@ -633,6 +629,150 @@ const Yexio = (() => {
       });
     }
 
+    // Interface d'import Weidian ajoutée automatiquement.
+    function setupStoreImport() {
+      const form = document.getElementById("product-form");
+      if (!form || document.getElementById("store-import-panel")) return;
+
+      const panel = document.createElement("section");
+      panel.id = "store-import-panel";
+      panel.className = "panel";
+      panel.style.cssText = "margin:20px 0;padding:20px;border:1px solid #444;border-radius:12px";
+
+      panel.innerHTML = `
+        <h2>Import automatique Weidian</h2>
+        <p class="muted">Colle le lien de ta boutique. Jusqu'à 50 produits seront recherchés.</p>
+        <label for="store-import-url">Lien de la boutique Weidian</label>
+        <input id="store-import-url" type="url" placeholder="https://weidian.com/?userid=..." style="width:100%;margin:8px 0" />
+        <button class="btn" type="button" id="store-import-button">Récupérer les produits</button>
+        <p id="store-import-status" aria-live="polite"></p>
+        <div id="store-import-results"></div>
+      `;
+
+      form.parentNode.insertBefore(panel, form);
+
+      const input = panel.querySelector("#store-import-url");
+      const button = panel.querySelector("#store-import-button");
+      const status = panel.querySelector("#store-import-status");
+      const results = panel.querySelector("#store-import-results");
+
+      button.onclick = async () => {
+        const url = input.value.trim();
+
+        if (!url) {
+          status.textContent = "Colle d'abord le lien de ta boutique.";
+          return;
+        }
+
+        button.disabled = true;
+        button.textContent = "Récupération en cours...";
+        status.textContent = "Recherche des produits, images, QC, prix et poids...";
+        results.innerHTML = "";
+
+        try {
+          const data = await api("/api/store-products?url=" + encodeURIComponent(url));
+
+          if (!data.products?.length) {
+            status.textContent = "Aucun produit récupéré.";
+            return;
+          }
+
+          status.textContent = data.count + " produit(s) récupéré(s). Vérifie les informations avant l'enregistrement.";
+
+          results.innerHTML = data.products.map((p, index) => `
+            <article class="panel store-import-item" data-index="${index}" style="margin-top:16px;padding:14px;border:1px solid #555;border-radius:10px">
+              <h3>Produit ${index + 1}</h3>
+              ${p.image ? `<img src="${esc(p.image)}" alt="Image produit" style="width:110px;height:110px;object-fit:contain;border-radius:8px">` : '<p class="muted">Image principale non trouvée</p>'}
+              <label>Nom du produit
+                <input data-field="title" value="${esc(p.title || "")}" placeholder="Entre le nom du produit" maxlength="120" style="width:100%">
+              </label>
+              <label>Catégorie
+                <select data-field="category" style="width:100%">
+                  ${CATS.map(c => `<option value="${esc(c)}" ${c === (p.category || "Autre") ? "selected" : ""}>${esc(c)}</option>`).join("")}
+                </select>
+              </label>
+              <label>Prix en yuans
+                <input data-field="price" value="${esc(p.price || "")}" placeholder="Prix" inputmode="decimal" style="width:100%">
+              </label>
+              <label>Poids en grammes
+                <input data-field="weight_g" value="${esc(p.weight_g ?? "")}" placeholder="Poids" type="number" min="0" step="0.1" style="width:100%">
+              </label>
+              <label>Image principale
+                <input data-field="image" value="${esc(p.image || "")}" placeholder="URL image" style="width:100%">
+              </label>
+              <label>Lien Weidian
+                <input data-field="product_url" value="${esc(p.product_url || "")}" readonly style="width:100%">
+              </label>
+              <label>Photos QC (une URL par ligne)
+                <textarea data-field="qc_images" rows="3" style="width:100%">${esc((p.qc_images || []).join("\n"))}</textarea>
+              </label>
+              <input type="hidden" data-field="weight_source" value="${esc(p.weight_source || "")}">
+              <button class="btn" type="button" data-save-import="${index}">Enregistrer cet article</button>
+              <span data-save-status="${index}" aria-live="polite"></span>
+            </article>
+          `).join("");
+
+          results.querySelectorAll("[data-save-import]").forEach(saveButton => {
+            saveButton.onclick = async () => {
+              const item = saveButton.closest(".store-import-item");
+              const get = name => item.querySelector(`[data-field="${name}"]`);
+
+              const title = get("title").value.trim();
+              const category = get("category").value;
+
+              if (!title) {
+                item.querySelector(`[data-save-status="${saveButton.dataset.saveImport}"]`).textContent = " Ajoute un nom avant d'enregistrer.";
+                return;
+              }
+
+              const qcImages = get("qc_images").value
+                .split(/\n/)
+                .map(x => x.trim())
+                .filter(x => /^https:\/\//i.test(x));
+
+              const weightRaw = get("weight_g").value;
+              const weight = weightRaw === "" ? null : Number(weightRaw);
+
+              const body = {
+                title,
+                category,
+                price: formatPrice(get("price").value),
+                weight_g: Number.isFinite(weight) && weight > 0 ? weight : null,
+                weight_source: get("weight_source").value || "",
+                image: get("image").value.trim(),
+                product_url: get("product_url").value.trim(),
+                qc_images,
+                description: ""
+              };
+
+              saveButton.disabled = true;
+              saveButton.textContent = "Enregistrement...";
+
+              try {
+                await api("/api/products", {
+                  method:"POST",
+                  body:JSON.stringify(body)
+                });
+
+                saveButton.textContent = "Article enregistré";
+                item.querySelector(`[data-save-status="${saveButton.dataset.saveImport}"]`).textContent = " ✓";
+                await loadProducts();
+              } catch(e) {
+                saveButton.disabled = false;
+                saveButton.textContent = "Réessayer";
+                item.querySelector(`[data-save-status="${saveButton.dataset.saveImport}"]`).textContent = " " + e.message;
+              }
+            };
+          });
+        } catch(e) {
+          status.textContent = e.message;
+        } finally {
+          button.disabled = false;
+          button.textContent = "Récupérer les produits";
+        }
+      };
+    }
+
     try {
       await show();
     } catch {
@@ -734,7 +874,6 @@ const Yexio = (() => {
 
         const messages = [];
 
-        // Première image du produit Weidian
         if (results[0].status === "fulfilled") {
           const data = results[0].value;
 
@@ -748,7 +887,6 @@ const Yexio = (() => {
           messages.push("Image principale : " + results[0].reason.message);
         }
 
-        // Photos QC
         if (results[1].status === "fulfilled") {
           const images = collectImageUrls(results[1].value);
 
@@ -764,7 +902,6 @@ const Yexio = (() => {
           messages.push("Photos QC : " + results[1].reason.message);
         }
 
-        // Prix et poids
         if (results[2].status === "fulfilled") {
           const data = results[2].value;
 
@@ -793,6 +930,8 @@ const Yexio = (() => {
         output.textContent = messages.join(" · ");
       };
     }
+
+    setupStoreImport();
   }
 
   async function converter() {
