@@ -213,6 +213,17 @@ function validCouponUrl(value) {
   }
 }
 
+// Vérifie les URL Weidian autorisées
+function isWeidianUrl(value) {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" &&
+      /(^|\.)weidian\.com$/i.test(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 app.get("/api/status", (_req, res) => {
   res.json({ success: true, message: "YEXIO fonctionne !" });
 });
@@ -550,16 +561,108 @@ app.patch("/api/admin/reviews/:id", adminOnly, (req, res) => {
   res.json({ success: true });
 });
 
-// Vérifie les URL Weidian autorisées
-function isWeidianUrl(value) {
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "https:" &&
-      /(^|\.)weidian\.com$/i.test(parsed.hostname);
-  } catch {
-    return false;
+// Récupération automatique de la première image Weidian
+app.get("/api/product-image", async (req, res) => {
+  const url = String(req.query.url || "");
+
+  if (!isWeidianUrl(url)) {
+    return res.status(400).json({
+      error: "Seuls les liens Weidian HTTPS sont acceptés."
+    });
   }
-}
+
+  try {
+    let currentUrl = url;
+    let response;
+
+    for (let i = 0; i < 4; i++) {
+      response = await fetch(currentUrl, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(10000),
+        headers: {
+          "User-Agent": "Mozilla/5.0 (compatible; YEXIO/1.0)",
+          "Accept": "text/html"
+        }
+      });
+
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get("location");
+        if (!location) break;
+
+        const nextUrl = new URL(location, currentUrl).toString();
+
+        if (!isWeidianUrl(nextUrl)) {
+          return res.status(400).json({
+            error: "Redirection vers un site non autorisé."
+          });
+        }
+
+        currentUrl = nextUrl;
+        continue;
+      }
+
+      break;
+    }
+
+    if (!response || !response.ok) {
+      return res.status(502).json({
+        error: "Impossible de lire la page Weidian."
+      });
+    }
+
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("text/html")) {
+      return res.status(502).json({
+        error: "La page Weidian ne contient pas de HTML lisible."
+      });
+    }
+
+    const html = (await response.text()).slice(0, 3000000);
+    const tags = html.match(/<meta\b[^>]*>/gi) || [];
+    let image = "";
+
+    for (const tag of tags) {
+      const property = tag.match(
+        /\b(?:property|name)\s*=\s*["'](?:og:image|twitter:image)["']/i
+      );
+
+      if (!property) continue;
+
+      const content = tag.match(/\bcontent\s*=\s*["']([^"']+)["']/i);
+
+      if (content) {
+        image = content[1]
+          .replace(/&amp;/g, "&")
+          .replace(/&#38;/g, "&");
+        break;
+      }
+    }
+
+    if (!image) {
+      return res.status(404).json({
+        error: "Aucune image principale trouvée sur cette page."
+      });
+    }
+
+    const imageUrl = new URL(image, currentUrl);
+
+    if (imageUrl.protocol !== "https:") {
+      return res.status(400).json({
+        error: "Adresse d'image non sécurisée."
+      });
+    }
+
+    res.json({
+      success: true,
+      image: imageUrl.toString()
+    });
+
+  } catch {
+    res.status(502).json({
+      error: "La récupération de l'image a échoué."
+    });
+  }
+});
 
 // Récupération des photos QC via RepsAPI
 app.get("/api/qc", async (req, res) => {
