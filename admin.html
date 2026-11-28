@@ -1,66 +1,10 @@
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Administration Yexio</title>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
-
-  <main class="container">
-    <h1>Administration Yexio</h1>
-
-    <form id="login-form">
-      <h2>Connexion administrateur</h2>
-      <label>Identifiant
-        <input name="username" required>
-      </label>
-      <label>Mot de passe
-        <input name="password" type="password" required>
-      </label>
-      <button type="submit">Se connecter</button>
-    </form>
-
-    <p id="admin-message"></p>
-
-    <div id="admin-editor" hidden>
-      <h2>Gestion des agents</h2>
-      <input id="new-agent" placeholder="Nom de l'agent">
-      <input id="new-agent-template" placeholder="Lien avec {id}">
-      <input id="new-agent-coupon" placeholder="Lien coupon">
-      <button id="add-agent" type="button">Ajouter l'agent</button>
-      <ul id="agent-list"></ul>
-
-      <h2>Gestion des produits</h2>
-      <form id="product-form">
-        <input type="hidden" name="id">
-        <input name="title" placeholder="Nom du produit" required>
-        <input name="category" placeholder="Catégorie" required>
-        <input name="price" placeholder="Prix">
-        <input name="product_url" placeholder="Lien Weidian">
-        <input name="image" placeholder="Image principale">
-        <textarea name="description" placeholder="Description"></textarea>
-        <input name="weight" type="number" placeholder="Poids en grammes">
-        <input name="weight_source" type="hidden" value="manual">
-        <textarea name="qc_images" placeholder="Photos QC (une URL par ligne)"></textarea>
-        <button type="submit">Enregistrer le produit</button>
-      </form>
-
-      <button id="fetch-qc" type="button">Récupérer les photos QC</button>
-      <p id="qc-result"></p>
-      <ul id="admin-products"></ul>
-
-      <h2>Gestion des avis</h2>
-      <ul id="admin-reviews"></ul>
-
-      <button id="logout" type="button">Déconnexion</button>
-    </div>
-  </main>
-
-  <script src="app.js"></script>
-  <script>
-    Yexio.admin();
-  </script>
-</body>
-</html>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Administration — YEXIO</title><link rel="stylesheet" href="style.css"></head><body>
+<header class="topbar"><a class="brand" href="index.html"><span class="brand-mark">Y</span> YEXIO</a><nav><a href="index.html">Accueil</a><a href="catalogue.html">Catalogue</a><a href="populaires.html">Populaires</a><a href="nouveautes.html">Nouveautés</a><a href="outfits.html">Outfits</a><a href="convertisseur.html">Convertisseur</a><a class="active" href="admin.html">Admin</a></nav></header>
+<main class="wrap page narrow"><p class="eyebrow">ESPACE PRIVÉ</p><h1>Administration</h1><p class="panel">Administration réservée au premier compte créé. Connecte-toi avec ce compte sur le site.</p>
+<p id="admin-message" role="status"></p><div id="admin-editor" hidden>
+<div class="section-head"><h2>Ajouter ou modifier un produit</h2><button class="btn secondary" id="logout" type="button">Déconnexion</button></div>
+<form id="product-form" class="panel"><input type="hidden" name="id"><label>Nom du produit<input name="title" maxlength="120" required></label><label>Catégorie<select name="category" required><option>Pull</option><option>Chaussure</option><option>T-shirt</option><option>Short</option><option>Pantalon</option><option>Casquette</option><option>Montre</option><option>Électronique</option><option>Doudoune</option><option>Veste</option><option>Accessoire</option><option>Autre</option></select></label><label>Prix<input name="price" placeholder="Ex. 25 €"></label><label>Agent<select name="agent" id="agent-select"><option value="">Aucun</option></select></label><label>Lien du produit<input name="product_url" type="url" placeholder="https://..."></label><label>URL de la photo principale<input name="image" type="url" placeholder="https://..."></label><label>Description<textarea name="description" rows="4"></textarea></label><label>Tailles<input name="sizes" placeholder="S, M, L, XL"></label><label>Couleurs<input name="colors" placeholder="Noir, blanc..."></label><label>URLs des photos QC (une par ligne)<textarea name="qc_images" rows="4"></textarea></label><button class="btn">Enregistrer le produit</button></form>
+<section class="section"><h2>Gérer les agents</h2><div class="panel"><input id="new-agent" placeholder="Nom du nouvel agent"><button id="add-agent" class="btn" type="button">Ajouter l'agent</button><ul id="agent-list"></ul></div></section>
+<section class="section"><h2>Produits existants</h2><ul id="admin-products" class="admin-list"></ul></section>
+<section class="section"><h2>Avis à modérer</h2><ul id="admin-reviews" class="admin-list"></ul></section>
+</div></main><footer>YEXIO — Administration</footer><script src="app.js"></script><script>Yexio.admin();</script></body></html>
