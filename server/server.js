@@ -24,6 +24,7 @@ fs.mkdirSync(uploadDir, { recursive: true });
 
 const db = new Database(dbPath);
 db.pragma("journal_mode = WAL");
+db.pragma("foreign_keys = ON");
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS products (
@@ -38,6 +39,8 @@ CREATE TABLE IF NOT EXISTS products (
  sizes TEXT DEFAULT '',
  colors TEXT DEFAULT '',
  qc_images TEXT DEFAULT '[]',
+ weight_g REAL,
+ weight_source TEXT DEFAULT '',
  created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -55,7 +58,9 @@ CREATE TABLE IF NOT EXISTS reviews (
 
 CREATE TABLE IF NOT EXISTS agents (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
- name TEXT UNIQUE NOT NULL
+ name TEXT UNIQUE NOT NULL,
+ url_template TEXT NOT NULL DEFAULT '',
+ coupon_url TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -67,28 +72,24 @@ CREATE TABLE IF NOT EXISTS users (
 );
 `);
 
-// Migrations
-try {
-  db.prepare("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'").run();
-} catch {}
+// Migrations sûres : ajout uniquement des colonnes manquantes.
+function ensureColumn(table, column, definition) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!columns.some(c => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
 
-try {
-  db.prepare("ALTER TABLE agents ADD COLUMN url_template TEXT NOT NULL DEFAULT ''").run();
-} catch {}
+ensureColumn("users", "role", "TEXT NOT NULL DEFAULT 'user'");
+ensureColumn("agents", "url_template", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("agents", "coupon_url", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("products", "agent", "TEXT DEFAULT ''");
+ensureColumn("products", "sizes", "TEXT DEFAULT ''");
+ensureColumn("products", "colors", "TEXT DEFAULT ''");
+ensureColumn("products", "weight_g", "REAL");
+ensureColumn("products", "weight_source", "TEXT NOT NULL DEFAULT ''");
 
-try {
-  db.prepare("ALTER TABLE agents ADD COLUMN coupon_url TEXT NOT NULL DEFAULT ''").run();
-} catch {}
-
-try {
-  db.prepare("ALTER TABLE products ADD COLUMN weight_g REAL").run();
-} catch {}
-
-try {
-  db.prepare("ALTER TABLE products ADD COLUMN weight_source TEXT NOT NULL DEFAULT ''").run();
-} catch {}
-
-// Si aucun administrateur n'existe, promouvoir le premier compte.
+// Promouvoir le premier compte si aucun administrateur n'existe.
 if (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role='admin'").get().n === 0) {
   const first = db.prepare("SELECT id FROM users ORDER BY id ASC LIMIT 1").get();
   if (first) {
@@ -96,13 +97,11 @@ if (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role='admin'").get().n ===
   }
 }
 
-// Supprimer les anciens agents de démonstration.
+// Retirer uniquement les anciens agents de démonstration connus.
 db.prepare("DELETE FROM agents WHERE name IN ('Nova','Shadow','Pixel')").run();
 
-// Ajouter Boonbuy uniquement si aucun agent n'existe.
-const agentCount = db.prepare("SELECT COUNT(*) AS total FROM agents").get();
-
-if (agentCount.total === 0) {
+// Ajouter Boonbuy seulement si aucun agent n'existe.
+if (db.prepare("SELECT COUNT(*) AS total FROM agents").get().total === 0) {
   db.prepare(`
     INSERT INTO agents (name, url_template)
     VALUES (?, ?)
@@ -126,8 +125,11 @@ const upload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, uploadDir),
     filename: (_req, file, cb) => {
-      cb(null, crypto.randomBytes(16).toString("hex") +
-        path.extname(file.originalname).toLowerCase());
+      cb(
+        null,
+        crypto.randomBytes(16).toString("hex") +
+        path.extname(file.originalname).toLowerCase()
+      );
     }
   }),
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
@@ -136,8 +138,8 @@ const upload = multer({
   }
 });
 
-function clean(v, max = 2000) {
-  return String(v ?? "").trim().slice(0, max);
+function clean(value, max = 2000) {
+  return String(value ?? "").trim().slice(0, max);
 }
 
 function adminOnly(req, res, next) {
@@ -159,7 +161,7 @@ function adminOnly(req, res, next) {
     req.admin = admin;
     next();
   } catch {
-    res.status(401).json({ error: "Session expirée. Reconnecte-toi." });
+    return res.status(401).json({ error: "Session expirée. Reconnecte-toi." });
   }
 }
 
@@ -180,7 +182,7 @@ function userOnly(req, res, next) {
     req.user = user;
     next();
   } catch {
-    res.status(401).json({ error: "Session expirée. Reconnecte-toi." });
+    return res.status(401).json({ error: "Session expirée. Reconnecte-toi." });
   }
 }
 
@@ -189,15 +191,18 @@ function productRow(row) {
   let qc = [];
   try {
     qc = JSON.parse(row.qc_images || "[]");
-  } catch {}
+    if (!Array.isArray(qc)) qc = [];
+  } catch {
+    qc = [];
+  }
   return { ...row, qc_images: qc };
 }
 
 function validAgentTemplate(template) {
   if (!template || !template.includes("{id}")) return false;
   try {
-    const test = new URL(template.replaceAll("{id}", "123456"));
-    return test.protocol === "https:";
+    const parsed = new URL(template.replaceAll("{id}", "123456"));
+    return parsed.protocol === "https:";
   } catch {
     return false;
   }
@@ -206,11 +211,44 @@ function validAgentTemplate(template) {
 function validCouponUrl(value) {
   if (!value) return true;
   try {
-    const parsed = new URL(value);
-    return parsed.protocol === "https:";
+    return new URL(value).protocol === "https:";
   } catch {
     return false;
   }
+}
+
+function validWeidianUrl(value) {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" &&
+      /(^|\.)weidian\.com$/i.test(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function productValues(body) {
+  const weight = Number(body.weight_g);
+  const weightValue = Number.isFinite(weight) && weight > 0 ? weight : null;
+
+  return {
+    title: clean(body.title, 120),
+    category: clean(body.category, 60),
+    price: clean(body.price, 40),
+    agent: clean(body.agent, 80),
+    product_url: clean(body.product_url, 1000),
+    image: clean(body.image, 1000),
+    description: clean(body.description, 3000),
+    sizes: clean(body.sizes, 300),
+    colors: clean(body.colors, 300),
+    qc_images: JSON.stringify(
+      Array.isArray(body.qc_images)
+        ? body.qc_images.slice(0, 30).map(url => clean(url, 1000)).filter(Boolean)
+        : []
+    ),
+    weight_g: weightValue,
+    weight_source: clean(body.weight_source, 30)
+  };
 }
 
 app.get("/api/status", (_req, res) => {
@@ -219,7 +257,7 @@ app.get("/api/status", (_req, res) => {
 
 app.get("/api/categories", (_req, res) => res.json(categories));
 
-// Agents
+// AGENTS
 app.get("/api/agents", (_req, res) => {
   res.json(
     db.prepare("SELECT id,name,url_template,coupon_url FROM agents ORDER BY name").all()
@@ -238,14 +276,15 @@ app.post("/api/agents", adminOnly, (req, res) => {
     });
   }
   if (!validCouponUrl(couponUrl)) {
-    return res.status(400).json({ error: "Le lien de réduction doit être une URL HTTPS." });
+    return res.status(400).json({ error: "Le lien coupon doit être une URL HTTPS." });
   }
 
   try {
-    db.prepare(
+    const info = db.prepare(
       "INSERT INTO agents(name,url_template,coupon_url) VALUES(?,?,?)"
     ).run(name, template, couponUrl);
-    res.json({ success: true });
+
+    res.json({ success: true, id: Number(info.lastInsertRowid) });
   } catch {
     res.status(409).json({ error: "Cet agent existe déjà." });
   }
@@ -260,7 +299,7 @@ app.put("/api/agents/:id", adminOnly, (req, res) => {
     return res.status(400).json({ error: "Nom ou modèle d'URL invalide." });
   }
   if (!validCouponUrl(couponUrl)) {
-    return res.status(400).json({ error: "Le lien de réduction doit être une URL HTTPS." });
+    return res.status(400).json({ error: "Le lien coupon doit être une URL HTTPS." });
   }
 
   try {
@@ -276,11 +315,12 @@ app.put("/api/agents/:id", adminOnly, (req, res) => {
 });
 
 app.delete("/api/agents/:id", adminOnly, (req, res) => {
-  db.prepare("DELETE FROM agents WHERE id=?").run(Number(req.params.id));
+  const info = db.prepare("DELETE FROM agents WHERE id=?").run(Number(req.params.id));
+  if (!info.changes) return res.status(404).json({ error: "Agent introuvable." });
   res.json({ success: true });
 });
 
-// Comptes
+// COMPTES
 app.post("/api/register", authLimit, async (req, res) => {
   const username = clean(req.body.username, 24);
   const password = String(req.body.password || "");
@@ -290,13 +330,11 @@ app.post("/api/register", authLimit, async (req, res) => {
       error: "Le pseudo doit contenir 3 à 24 caractères."
     });
   }
-
   if (password.length < 8 || password.length > 100) {
     return res.status(400).json({
       error: "Le mot de passe doit contenir au moins 8 caractères."
     });
   }
-
   if (!process.env.JWT_SECRET) {
     return res.status(503).json({ error: "JWT_SECRET n'est pas configurée." });
   }
@@ -316,7 +354,6 @@ app.post("/api/register", authLimit, async (req, res) => {
     });
 
     const created = createUser();
-
     const token = jwt.sign(
       { userId: created.id, role: created.role },
       process.env.JWT_SECRET,
@@ -355,7 +392,6 @@ app.post("/api/user/login", authLimit, async (req, res) => {
   }
 
   const user = db.prepare("SELECT * FROM users WHERE username=?").get(username);
-
   if (!user || !(await bcrypt.compare(password, user.password_hash))) {
     return res.status(401).json({ error: "Pseudo ou mot de passe incorrect." });
   }
@@ -374,7 +410,6 @@ app.post("/api/user/login", authLimit, async (req, res) => {
   };
 
   res.cookie("yexio_user", token, options);
-
   if (user.role === "admin") {
     res.cookie("yexio_admin", token, { ...options, sameSite: "strict" });
   } else {
@@ -415,7 +450,7 @@ app.get("/api/admin/check", adminOnly, (_req, res) => {
   res.json({ success: true });
 });
 
-// Produits
+// PRODUITS
 app.get("/api/products", (_req, res) => {
   const rows = db.prepare("SELECT * FROM products ORDER BY created_at DESC")
     .all().map(productRow);
@@ -429,9 +464,12 @@ app.get("/api/products/:id", (req, res) => {
 
   if (!p) return res.status(404).json({ error: "Article introuvable." });
 
-  const reviews = db.prepare(
-    "SELECT id,author,rating,comment,photo,created_at FROM reviews WHERE product_id=? AND status='approved' ORDER BY created_at DESC"
-  ).all(p.id);
+  const reviews = db.prepare(`
+    SELECT id,author,rating,comment,photo,created_at
+    FROM reviews
+    WHERE product_id=? AND status='approved'
+    ORDER BY created_at DESC
+  `).all(p.id);
 
   res.json({ ...p, reviews });
 });
@@ -444,74 +482,66 @@ app.post("/api/upload", adminOnly, upload.single("image"), (req, res) => {
 });
 
 app.post("/api/products", adminOnly, (req, res) => {
-  const b = req.body || {};
+  const b = productValues(req.body || {});
 
-  if (!clean(b.title, 120) || !categories.includes(b.category)) {
+  if (!b.title || !categories.includes(b.category)) {
     return res.status(400).json({ error: "Titre et catégorie valides obligatoires." });
   }
-
-  const weight = Number(b.weight_g);
-  const weightValue = Number.isFinite(weight) && weight > 0 ? weight : null;
 
   const info = db.prepare(`
     INSERT INTO products(
-      title,category,price,product_url,image,description,qc_images,weight_g,weight_source
+      title,category,price,agent,product_url,image,description,
+      sizes,colors,qc_images,weight_g,weight_source
     )
-    VALUES(?,?,?,?,?,?,?,?,?)
-  `).run(
-    clean(b.title, 120),
-    b.category,
-    clean(b.price, 40),
-    clean(b.product_url, 1000),
-    clean(b.image, 1000),
-    clean(b.description, 3000),
-    JSON.stringify(Array.isArray(b.qc_images) ? b.qc_images.slice(0, 30) : []),
-    weightValue,
-    clean(b.weight_source, 30)
-  );
+    VALUES(
+      @title,@category,@price,@agent,@product_url,@image,@description,
+      @sizes,@colors,@qc_images,@weight_g,@weight_source
+    )
+  `).run(b);
 
-  res.json({ success: true, id: info.lastInsertRowid });
+  res.json({ success: true, id: Number(info.lastInsertRowid) });
 });
 
 app.put("/api/products/:id", adminOnly, (req, res) => {
-  const b = req.body || {};
+  const b = productValues(req.body || {});
 
-  if (!clean(b.title, 120) || !categories.includes(b.category)) {
+  if (!b.title || !categories.includes(b.category)) {
     return res.status(400).json({ error: "Titre et catégorie valides obligatoires." });
   }
 
-  const weight = Number(b.weight_g);
-  const weightValue = Number.isFinite(weight) && weight > 0 ? weight : null;
-
   const info = db.prepare(`
-    UPDATE products
-    SET title=?,category=?,price=?,product_url=?,image=?,description=?,qc_images=?,
-        weight_g=?,weight_source=?
-    WHERE id=?
-  `).run(
-    clean(b.title, 120),
-    b.category,
-    clean(b.price, 40),
-    clean(b.product_url, 1000),
-    clean(b.image, 1000),
-    clean(b.description, 3000),
-    JSON.stringify(Array.isArray(b.qc_images) ? b.qc_images.slice(0, 30) : []),
-    weightValue,
-    clean(b.weight_source, 30),
-    Number(req.params.id)
-  );
+    UPDATE products SET
+      title=@title,
+      category=@category,
+      price=@price,
+      agent=@agent,
+      product_url=@product_url,
+      image=@image,
+      description=@description,
+      sizes=@sizes,
+      colors=@colors,
+      qc_images=@qc_images,
+      weight_g=@weight_g,
+      weight_source=@weight_source
+    WHERE id=@id
+  `).run({ ...b, id: Number(req.params.id) });
 
   if (!info.changes) return res.status(404).json({ error: "Article introuvable." });
   res.json({ success: true });
 });
 
 app.delete("/api/products/:id", adminOnly, (req, res) => {
-  db.prepare("DELETE FROM reviews WHERE product_id=?").run(Number(req.params.id));
-  db.prepare("DELETE FROM products WHERE id=?").run(Number(req.params.id));
+  const id = Number(req.params.id);
+  const remove = db.transaction(() => {
+    db.prepare("DELETE FROM reviews WHERE product_id=?").run(id);
+    return db.prepare("DELETE FROM products WHERE id=?").run(id);
+  });
+  const info = remove();
+  if (!info.changes) return res.status(404).json({ error: "Article introuvable." });
   res.json({ success: true });
 });
 
-// Avis
+// AVIS
 app.post("/api/reviews", userOnly, (req, res) => {
   const b = req.body || {};
   const productId = Number(b.product_id);
@@ -526,11 +556,15 @@ app.post("/api/reviews", userOnly, (req, res) => {
     return res.status(400).json({ error: "Note ou commentaire invalide." });
   }
 
-  db.prepare(
-    "INSERT INTO reviews(product_id,author,rating,comment,photo,status) VALUES(?,?,?,?,?,'pending')"
-  ).run(productId, req.user.username, rating, clean(b.comment, 1000), "");
+  db.prepare(`
+    INSERT INTO reviews(product_id,author,rating,comment,photo,status)
+    VALUES(?,?,?,?,?,'pending')
+  `).run(productId, req.user.username, rating, clean(b.comment, 1000), "");
 
-  res.json({ success: true, message: "Avis envoyé. Il sera visible après validation." });
+  res.json({
+    success: true,
+    message: "Avis envoyé. Il sera visible après validation."
+  });
 });
 
 app.get("/api/admin/reviews", adminOnly, (_req, res) => {
@@ -539,38 +573,26 @@ app.get("/api/admin/reviews", adminOnly, (_req, res) => {
 
 app.patch("/api/admin/reviews/:id", adminOnly, (req, res) => {
   const status = req.body.status;
-
   if (!["approved", "rejected"].includes(status)) {
     return res.status(400).json({ error: "Statut invalide." });
   }
 
-  db.prepare("UPDATE reviews SET status=? WHERE id=?")
+  const info = db.prepare("UPDATE reviews SET status=? WHERE id=?")
     .run(status, Number(req.params.id));
 
+  if (!info.changes) return res.status(404).json({ error: "Avis introuvable." });
   res.json({ success: true });
 });
 
-// Vérifie les URL Weidian autorisées
-function isWeidianUrl(value) {
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "https:" &&
-      /(^|\.)weidian\.com$/i.test(parsed.hostname);
-  } catch {
-    return false;
-  }
-}
-
-// Récupération des photos QC via RepsAPI
-app.get("/api/qc", async (req, res) => {
+// IMPORT WEIDIAN / REPSAPI
+app.get("/api/qc", adminOnly, async (req, res) => {
   const url = String(req.query.url || "");
 
-  if (!isWeidianUrl(url)) {
+  if (!validWeidianUrl(url)) {
     return res.status(400).json({
       error: "Seuls les liens Weidian HTTPS sont acceptés."
     });
   }
-
   if (!process.env.REPSAPI_KEY) {
     return res.status(503).json({
       error: "REPSAPI_KEY n'est pas configurée sur le serveur."
@@ -583,27 +605,26 @@ app.get("/api/qc", async (req, res) => {
       {
         headers: {
           Authorization: "Bearer " + process.env.REPSAPI_KEY
-        }
+        },
+        signal: AbortSignal.timeout(20000)
       }
     );
 
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
     res.status(response.status).json(data);
   } catch {
     res.status(502).json({ error: "Impossible de contacter RepsAPI." });
   }
 });
 
-// Récupération du prix et du poids via RepsAPI
-app.get("/api/lookup", async (req, res) => {
+app.get("/api/lookup", adminOnly, async (req, res) => {
   const url = String(req.query.url || "");
 
-  if (!isWeidianUrl(url)) {
+  if (!validWeidianUrl(url)) {
     return res.status(400).json({
       error: "Seuls les liens Weidian HTTPS sont acceptés."
     });
   }
-
   if (!process.env.REPSAPI_KEY) {
     return res.status(503).json({
       error: "REPSAPI_KEY n'est pas configurée sur le serveur."
@@ -617,15 +638,13 @@ app.get("/api/lookup", async (req, res) => {
       {
         headers: {
           Authorization: "Bearer " + process.env.REPSAPI_KEY
-        }
+        },
+        signal: AbortSignal.timeout(20000)
       }
     );
 
-    const data = await response.json();
-
-    if (!response.ok) {
-      return res.status(response.status).json(data);
-    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) return res.status(response.status).json(data);
 
     const measuredWeight = Number(data?.warehouse?.weight_g);
     const estimatedWeight = Number(data?.weight_estimate?.grams);
@@ -666,14 +685,16 @@ app.get("/api/lookup", async (req, res) => {
   }
 });
 
+// FICHIERS STATIQUES
 app.use("/uploads", express.static(uploadDir));
 
 app.get("/admin.html", (req, res) => {
   try {
     const token = req.cookies.yexio_admin;
-    const payload = token && jwt.verify(token, process.env.JWT_SECRET);
-    const user = payload &&
-      db.prepare("SELECT id,role FROM users WHERE id=?").get(payload.userId);
+    if (!token || !process.env.JWT_SECRET) return res.redirect("/");
+
+    const payload = jwt.verify(token, process.env.JWT_SECRET);
+    const user = db.prepare("SELECT id,role FROM users WHERE id=?").get(payload.userId);
 
     if (!user || user.role !== "admin") return res.redirect("/");
     return res.sendFile(path.join(root, "admin.html"));
@@ -686,4 +707,6 @@ app.use(express.static(root, { index: false }));
 app.get("*", (_req, res) => res.sendFile(path.join(root, "index.html")));
 
 const port = process.env.PORT || 3000;
-app.listen(port, () => console.log("YEXIO démarré sur le port " + port));
+app.listen(port, () => {
+  console.log("YEXIO démarré sur le port " + port);
+});
