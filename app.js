@@ -2,6 +2,74 @@
 const Yexio = (() => {
   const CATS = ["Pull","Chaussure","T-shirt","Short","Pantalon","Casquette","Montre","Électronique","Doudoune","Veste","Accessoire","Autre"];
 
+  // DEVISES : les prix enregistrés sont toujours en yuans.
+  let currentCurrency = localStorage.getItem("yexio_currency") || "EUR";
+  let currencyRates = { CNY: 1, EUR: 0.13, USD: 0.14 };
+  let currencyPromise = null;
+
+  async function initCurrency() {
+    const select = document.getElementById("currency-select");
+
+    if (select) {
+      select.value = currentCurrency;
+      select.onchange = () => {
+        currentCurrency = select.value;
+        localStorage.setItem("yexio_currency", currentCurrency);
+        location.reload();
+      };
+    }
+
+    if (!currencyPromise) {
+      currencyPromise = (async () => {
+        try {
+          const response = await fetch("https://api.frankfurter.app/latest?from=CNY&to=EUR,USD");
+          if (!response.ok) throw new Error("Taux indisponibles");
+          const data = await response.json();
+
+          currencyRates = {
+            CNY: 1,
+            EUR: data.rates.EUR,
+            USD: data.rates.USD
+          };
+        } catch {
+          console.warn("Taux de change indisponibles : utilisation des taux de secours.");
+        }
+      })();
+    }
+
+    await currencyPromise;
+  }
+
+  function displayPrice(value) {
+    if (value === null || value === undefined || value === "") {
+      return "Prix non renseigné";
+    }
+
+    // Les prix sont interprétés comme des yuans, même si une ancienne
+    // version avait ajouté un symbole € par erreur.
+    const normalized = String(value)
+      .replace(",", ".")
+      .replace(/[^\d.-]/g, "");
+
+    const amount = Number(normalized);
+
+    if (!Number.isFinite(amount)) return String(value);
+
+    const converted = amount * (currencyRates[currentCurrency] || 1);
+
+    return new Intl.NumberFormat("fr-FR", {
+      style: "currency",
+      currency: currentCurrency
+    }).format(converted);
+  }
+
+  // Garde le prix sous forme numérique en yuans dans la base de données.
+  function formatPrice(value) {
+    if (value === null || value === undefined || value === "") return "";
+    const amount = Number(String(value).replace(",", ".").replace(/[^\d.-]/g, ""));
+    return Number.isFinite(amount) ? String(amount) : "";
+  }
+
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({
     "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
   }[c]));
@@ -14,6 +82,7 @@ const Yexio = (() => {
         ...(opts.headers || {})
       }
     });
+
     const d = await r.json().catch(() => ({error:"Réponse serveur invalide."}));
     if (!r.ok) throw new Error(d.error || "Erreur serveur.");
     return d;
@@ -33,6 +102,7 @@ const Yexio = (() => {
 
   function convertUrl(productUrl, agent) {
     let parsed;
+
     try {
       parsed = new URL(productUrl);
     } catch {
@@ -53,18 +123,13 @@ const Yexio = (() => {
     return agent.url_template.replaceAll("{id}", encodeURIComponent(id));
   }
 
-  function formatPrice(value) {
-    if (value === null || value === undefined || value === "") return "";
-    const n = Number(value);
-    if (Number.isFinite(n)) return n.toFixed(2) + " €";
-    return String(value);
-  }
-
   function couponLink(agent) {
     if (!agent?.coupon_url) return "";
+
     try {
       const u = new URL(agent.coupon_url);
       if (u.protocol !== "https:") return "";
+
       return `<p><a href="${esc(u.href)}" target="_blank" rel="noopener noreferrer">Voir le coupon de ${esc(agent.name)}</a></p>`;
     } catch {
       return "";
@@ -78,7 +143,7 @@ const Yexio = (() => {
         <div class="card-meta">${esc(p.category)}</div>
         <h3>${esc(p.title)}</h3>
         <p>${esc(p.description || "Découvre cet article.")}</p>
-        <div class="card-bottom"><b>${esc(p.price || "Voir la fiche")}</b></div>
+        <div class="card-bottom"><b>${esc(displayPrice(p.price))}</b></div>
       </div>
     </a>`;
 
@@ -87,6 +152,8 @@ const Yexio = (() => {
   }
 
   async function home() {
+    await initCurrency();
+
     try {
       const [items, agents] = await Promise.all([products(), getAgents()]);
       const popular = document.getElementById("popular-list");
@@ -119,6 +186,7 @@ const Yexio = (() => {
             b.onclick = () => {
               const agent = agents.find(a => String(a.id) === b.dataset.id);
               if (!agent) return;
+
               localStorage.setItem("yexio_agent", JSON.stringify(agent));
               screen.classList.remove("show");
               if (label) label.textContent = "Agent : " + agent.name;
@@ -130,9 +198,11 @@ const Yexio = (() => {
       }
 
       const search = document.getElementById("search");
+
       if (search && popular) {
         search.oninput = () => {
           const q = search.value.toLowerCase();
+
           popular.innerHTML = items.filter(p =>
             (p.title + " " + p.description + " " + p.category).toLowerCase().includes(q)
           ).map(card).join("") || '<p class="empty">Aucun résultat.</p>';
@@ -144,11 +214,15 @@ const Yexio = (() => {
   }
 
   async function list(type) {
+    await initCurrency();
+
     const target = document.getElementById("page-list");
     if (!target) return;
+
     try {
       const all = await products();
       const items = type === "new" ? [...all].reverse() : all;
+
       target.innerHTML = type === "outfits"
         ? '<p class="empty">La galerie Outfits sera ajoutée dans une prochaine version.</p>'
         : items.map(card).join("") || '<p class="empty">Aucun article pour le moment.</p>';
@@ -158,9 +232,12 @@ const Yexio = (() => {
   }
 
   async function catalog() {
+    await initCurrency();
+
     const target = document.getElementById("page-list");
     const filter = document.getElementById("category-filter");
     const search = document.getElementById("catalog-search");
+
     if (!target) return;
 
     try {
@@ -174,10 +251,12 @@ const Yexio = (() => {
       const draw = () => {
         const q = (search?.value || "").toLowerCase();
         const c = filter?.value || "";
+
         const arr = all.filter(p =>
           (!c || p.category === c) &&
           (p.title + " " + p.description).toLowerCase().includes(q)
         );
+
         target.innerHTML = arr.map(card).join("") || '<p class="empty">Aucun résultat.</p>';
       };
 
@@ -190,6 +269,8 @@ const Yexio = (() => {
   }
 
   async function product() {
+    await initCurrency();
+
     const id = new URLSearchParams(location.search).get("id");
     const root = document.getElementById("product-detail");
     if (!root) return;
@@ -210,7 +291,7 @@ const Yexio = (() => {
           <div>
             <p class="eyebrow">${esc(p.category)}</p>
             <h1>${esc(p.title)}</h1>
-            <h2>${esc(p.price || "Prix non renseigné")}</h2>
+            <h2>${esc(displayPrice(p.price))}</h2>
             <p><b>Poids :</b> ${weightText}</p>
             <p>${esc(p.description)}</p>
             <p id="chosen-agent-label"><b>Agent sélectionné :</b> ${esc(agent?.name || "Aucun")}</p>
@@ -261,11 +342,14 @@ const Yexio = (() => {
 
       document.getElementById("buy-agent").onclick = () => {
         const message = document.getElementById("buy-message");
+
         try {
           const current = selectedAgent();
           const active = current && agents.find(a => String(a.id) === String(current.id));
+
           if (!active) throw new Error("Choisis d'abord un agent sur la page d'accueil.");
           if (!p.product_url) throw new Error("Le lien Weidian de ce produit n'est pas renseigné.");
+
           const converted = convertUrl(p.product_url, active);
           window.open(converted, "_blank", "noopener");
         } catch(e) {
@@ -295,6 +379,7 @@ const Yexio = (() => {
 
       accountForm.onsubmit = async e => {
         e.preventDefault();
+
         try {
           await api("/api/user/login", {
             method:"POST",
@@ -303,6 +388,7 @@ const Yexio = (() => {
               password:accountForm.password.value
             })
           });
+
           accountMessage.textContent = "Connexion réussie.";
           await refreshAccount();
         } catch(err) {
@@ -319,6 +405,7 @@ const Yexio = (() => {
               password:accountForm.password.value
             })
           });
+
           accountMessage.textContent = "Compte créé !";
           await refreshAccount();
         } catch(err) {
@@ -335,13 +422,16 @@ const Yexio = (() => {
 
       reviewForm.onsubmit = async e => {
         e.preventDefault();
+
         const b = Object.fromEntries(new FormData(e.target).entries());
         b.product_id = id;
+
         try {
           const d = await api("/api/reviews", {
             method:"POST",
             body:JSON.stringify(b)
           });
+
           document.getElementById("review-message").textContent = d.message;
           e.target.reset();
         } catch(err) {
@@ -370,23 +460,14 @@ const Yexio = (() => {
         return;
       }
 
-      for (const key of [
-        "url",
-        "image",
-        "src",
-        "photo",
-        "original_url",
-        "thumbnail"
-      ]) {
+      for (const key of ["url","image","src","photo","original_url","thumbnail"]) {
         if (typeof item[key] === "string" && /^https:\/\//i.test(item[key])) {
           urls.add(item[key]);
         }
       }
     }
 
-    if (Array.isArray(data?.listing_photos)) {
-      data.listing_photos.forEach(add);
-    }
+    if (Array.isArray(data?.listing_photos)) data.listing_photos.forEach(add);
 
     if (Array.isArray(data?.batches)) {
       data.batches.forEach(batch => {
@@ -421,6 +502,8 @@ const Yexio = (() => {
   }
 
   async function admin() {
+    await initCurrency();
+
     const login = document.getElementById("login-form");
     const editor = document.getElementById("admin-editor");
     const msg = document.getElementById("admin-message");
@@ -450,13 +533,16 @@ const Yexio = (() => {
         </li>`).join("") || "<li>Aucun agent ajouté.</li>";
 
       list.querySelectorAll("[data-edit-agent]").forEach(b => {
-        b.onclick = async () => {
+        b.onclick = () => {
           const a = agents.find(x => String(x.id) === b.dataset.editAgent);
           if (!a) return;
+
           document.getElementById("new-agent").value = a.name;
           document.getElementById("new-agent-template").value = a.url_template;
+
           const couponField = document.getElementById("new-agent-coupon");
           if (couponField) couponField.value = a.coupon_url || "";
+
           document.getElementById("add-agent").dataset.editId = a.id;
           document.getElementById("add-agent").textContent = "Enregistrer les modifications";
           window.scrollTo({top:0,behavior:"smooth"});
@@ -466,6 +552,7 @@ const Yexio = (() => {
       list.querySelectorAll("[data-delete-agent]").forEach(b => {
         b.onclick = async () => {
           if (!confirm("Supprimer cet agent ?")) return;
+
           try {
             await api("/api/agents/" + b.dataset.deleteAgent, {method:"DELETE"});
             await loadAgents();
@@ -492,6 +579,7 @@ const Yexio = (() => {
       target.querySelectorAll("[data-delete]").forEach(b => {
         b.onclick = async () => {
           if (!confirm("Supprimer cet article ?")) return;
+
           try {
             await api("/api/products/" + b.dataset.delete, {method:"DELETE"});
             await loadProducts();
@@ -566,6 +654,9 @@ const Yexio = (() => {
         const weightValue = form.elements.weight?.value;
         b.weight_g = weightValue === "" || weightValue === undefined ? null : Number(weightValue);
         b.weight_source = form.elements.weight_source?.value || "manual";
+
+        // Le prix saisi manuellement est lui aussi enregistré en yuans.
+        b.price = formatPrice(b.price);
 
         const id = form.elements.id.value;
         delete b.id;
@@ -666,16 +757,18 @@ const Yexio = (() => {
 
           if (data.price !== null && data.price !== undefined && data.price !== "") {
             form.elements.price.value = formatPrice(data.price);
-            messages.push("Prix récupéré");
+            messages.push("Prix récupéré en yuans");
           } else {
             messages.push("Prix non trouvé");
           }
 
           if (data.weight_g !== null && data.weight_g !== undefined && Number(data.weight_g) > 0) {
             if (form.elements.weight) form.elements.weight.value = data.weight_g;
+
             if (form.elements.weight_source) {
               form.elements.weight_source.value = data.weight_source || "estimated";
             }
+
             messages.push("Poids récupéré : " + data.weight_g + " g");
           } else {
             messages.push("Poids non trouvé");
@@ -690,6 +783,8 @@ const Yexio = (() => {
   }
 
   async function converter() {
+    await initCurrency();
+
     const button = document.getElementById("convert");
     if (!button) return;
 
