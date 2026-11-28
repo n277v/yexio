@@ -93,6 +93,34 @@ const Yexio = (() => {
     });
   }
 
+  // Ajoute les champs de sauvegarde si le formulaire ne les possède pas.
+  function ensureProductFields(form) {
+    if (!form) return;
+
+    const fields = [
+      ["price", "hidden"],
+      ["weight_g", "hidden"],
+      ["weight_source", "hidden"],
+      ["agent", "hidden"],
+      ["sizes", "hidden"],
+      ["colors", "hidden"]
+    ];
+
+    fields.forEach(([name,type]) => {
+      if (!form.elements[name]) {
+        const input = document.createElement("input");
+        input.type = type;
+        input.name = name;
+        form.appendChild(input);
+      }
+    });
+  }
+
+  function setProductField(form, name, value) {
+    if (!form || !form.elements[name]) return;
+    form.elements[name].value = value ?? "";
+  }
+
   // Choix de l'agent avec son bouton coupon.
   function setupAgentChoice() {
     const screen = document.getElementById("agent-screen");
@@ -388,23 +416,31 @@ const Yexio = (() => {
 
       if (filter) {
         filter.innerHTML = '<option value="">Toutes les catégories</option>' +
-          cats.map(c => `<option>${esc(c)}</option>`).join("");
+          cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
       }
 
       const draw = () => {
-        const q = (search?.value || "").toLowerCase();
+        const q = (search?.value || "").trim().toLowerCase();
         const c = filter?.value || "";
-        const arr = all.filter(p =>
-          (!c || p.category === c) &&
-          (p.title + " " + p.description).toLowerCase().includes(q)
-        );
+
+        const arr = all.filter(p => {
+          const searchable = [
+            p.title,
+            p.description,
+            p.category,
+            p.agent
+          ].join(" ").toLowerCase();
+
+          return (!c || p.category === c) &&
+            (!q || searchable.includes(q));
+        });
 
         target.innerHTML = arr.map(card).join("") ||
-          '<p class="empty">Aucun résultat.</p>';
+          '<p class="empty">Aucun résultat dans cette catégorie.</p>';
       };
 
       if (filter) filter.onchange = draw;
-      search?.addEventListener("input",draw);
+      if (search) search.oninput = draw;
       draw();
     } catch (e) {
       target.textContent = e.message;
@@ -434,6 +470,7 @@ const Yexio = (() => {
             <h1>${esc(p.title)}</h1>
             <h2>${esc(p.price || "Prix non renseigné")}</h2>
             <p>${esc(p.description)}</p>
+            ${p.weight_g ? `<p><b>Poids :</b> ${esc(p.weight_g)} g${p.weight_source === "estimated" ? " (estimé)" : ""}</p>` : ""}
             <p><b>Agent sélectionné :</b> ${esc(selectedAgent()?.name || p.agent || "—")}</p>
             ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Voir le produit chez mon agent ↗</a>` : ""}
           </div>
@@ -618,35 +655,51 @@ const Yexio = (() => {
     return [...found];
   }
 
+  // La route /api/lookup renvoie déjà price et weight_g à la racine.
   function extractLookupInfo(data) {
-    const result = {price:null,weight:null};
+    const toNumber = value => {
+      if (value === null || value === undefined || value === "") return null;
+      const n = Number(String(value).replace(",", "."));
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
 
-    function visit(value,depth = 0) {
-      if (!value || typeof value !== "object" || depth > 6) return;
-      if (Array.isArray(value)) {
-        value.forEach(v => visit(v,depth + 1));
-        return;
-      }
+    let price = toNumber(data?.price);
+    let weight = toNumber(data?.weight_g);
 
-      for (const [key,v] of Object.entries(value)) {
-        const k = key.toLowerCase();
+    // Compatibilité si le fournisseur renvoie une structure différente.
+    if (price === null || weight === null) {
+      function visit(value, depth = 0) {
+        if (!value || typeof value !== "object" || depth > 6) return;
 
-        if (result.price == null && /price|yuan|cny/.test(k) &&
-          (typeof v === "number" || (typeof v === "string" && /^\d+([.,]\d+)?$/.test(v)))) {
-          result.price = String(v);
+        if (Array.isArray(value)) {
+          value.forEach(v => visit(v, depth + 1));
+          return;
         }
 
-        if (result.weight == null && /weight|gram|grams|weight_g/.test(k) &&
-          (typeof v === "number" || (typeof v === "string" && /^\d+([.,]\d+)?$/.test(v)))) {
-          result.weight = String(v);
-        }
+        for (const [key,v] of Object.entries(value)) {
+          const k = key.toLowerCase();
+          const n = toNumber(v);
 
-        if (v && typeof v === "object") visit(v,depth + 1);
+          if (n !== null && price === null && /price|yuan|cny/.test(k)) {
+            price = n;
+          }
+
+          if (n !== null && weight === null && /weight|gram|grams|weight_g/.test(k)) {
+            weight = n;
+          }
+
+          if (v && typeof v === "object") visit(v, depth + 1);
+        }
       }
+
+      visit(data?.raw || data);
     }
 
-    visit(data);
-    return result;
+    return {
+      price,
+      weight,
+      weight_source: data?.weight_source || ""
+    };
   }
 
   async function findQC() {
@@ -659,6 +712,8 @@ const Yexio = (() => {
     const weightOutput = document.getElementById("qc-weight");
 
     if (!button || !form) return;
+
+    ensureProductFields(form);
 
     const url = form.elements.product_url?.value.trim();
     if (!url || !/^https:\/\/(www\.)?weidian\.com\//i.test(url)) {
@@ -679,7 +734,7 @@ const Yexio = (() => {
       ]);
 
       let photos = [];
-      let details = {price:null,weight:null};
+      let details = {price:null,weight:null,weight_source:""};
       const errors = [];
 
       if (qcResult.status === "fulfilled") {
@@ -690,15 +745,32 @@ const Yexio = (() => {
 
       if (lookupResult.status === "fulfilled") {
         details = extractLookupInfo(lookupResult.value);
+
+        // On remplit les champs qui seront envoyés lors de l'enregistrement.
+        if (details.price !== null) {
+          setProductField(form, "price", String(details.price) + " €");
+        }
+
+        if (details.weight !== null) {
+          setProductField(form, "weight_g", details.weight);
+          setProductField(form, "weight_source", details.weight_source);
+        }
       } else {
         errors.push("Prix/poids : " + lookupResult.reason.message);
       }
 
-      if (priceOutput) priceOutput.textContent =
-        details.price != null ? details.price + " CNY" : "Non renseigné";
+      if (priceOutput) {
+        priceOutput.textContent = details.price !== null
+          ? details.price + " €"
+          : "Non renseigné";
+      }
 
-      if (weightOutput) weightOutput.textContent =
-        details.weight != null ? details.weight + " g" : "Non renseigné";
+      if (weightOutput) {
+        weightOutput.textContent = details.weight !== null
+          ? details.weight + " g" +
+            (details.weight_source === "estimated" ? " (estimé)" : "")
+          : "Non renseigné";
+      }
 
       if (info) info.hidden = false;
 
@@ -806,6 +878,8 @@ const Yexio = (() => {
       target.innerHTML = all.map(p => `
         <li>
           ${esc(p.title)} — ${esc(p.category)}
+          ${p.price ? " — " + esc(p.price) : ""}
+          ${p.weight_g ? " — " + esc(p.weight_g) + " g" : ""}
           <button type="button" data-edit="${p.id}">Modifier</button>
           <button type="button" data-delete="${p.id}">Supprimer</button>
         </li>
@@ -829,15 +903,45 @@ const Yexio = (() => {
           try {
             const p = await api("/api/products/" + button.dataset.edit);
             const form = document.getElementById("product-form");
+            if (!form) return;
 
-            ["title","category","product_url","image","description"].forEach(key => {
-              if (form.elements[key]) form.elements[key].value = p[key] || "";
+            ensureProductFields(form);
+
+            [
+              "title",
+              "category",
+              "product_url",
+              "image",
+              "description",
+              "price",
+              "weight_g",
+              "weight_source",
+              "agent",
+              "sizes",
+              "colors"
+            ].forEach(key => {
+              if (form.elements[key]) {
+                setProductField(form, key, p[key] ?? "");
+              }
             });
 
             if (form.elements.id) form.elements.id.value = p.id;
+
             if (form.elements.qc_images) {
               form.elements.qc_images.value = (p.qc_images || []).join("\n");
             }
+
+            const priceOutput = document.getElementById("qc-price");
+            const weightOutput = document.getElementById("qc-weight");
+            const info = document.getElementById("qc-info");
+
+            if (priceOutput) priceOutput.textContent = p.price || "Non renseigné";
+            if (weightOutput) {
+              weightOutput.textContent = p.weight_g
+                ? p.weight_g + " g" + (p.weight_source === "estimated" ? " (estimé)" : "")
+                : "Non renseigné";
+            }
+            if (info) info.hidden = false;
 
             const selection = document.getElementById("qc-selection-message");
             if (selection) selection.textContent = p.image
@@ -1004,10 +1108,15 @@ const Yexio = (() => {
     document.getElementById("find-qc")?.addEventListener("click",findQC);
 
     const productForm = document.getElementById("product-form");
+
+    if (productForm) ensureProductFields(productForm);
+
     productForm?.addEventListener("submit",async e => {
       e.preventDefault();
 
       const form = e.target;
+      ensureProductFields(form);
+
       const data = Object.fromEntries(new FormData(form).entries());
 
       data.qc_images = (data.qc_images || "")
@@ -1017,6 +1126,11 @@ const Yexio = (() => {
 
       const id = form.elements.id?.value;
       delete data.id;
+
+      // Ne pas remplacer un prix ou un poids existant par une valeur vide.
+      if (!data.price) delete data.price;
+      if (!data.weight_g) delete data.weight_g;
+      if (!data.weight_source) delete data.weight_source;
 
       try {
         await api(id ? "/api/products/" + encodeURIComponent(id) : "/api/products",{
