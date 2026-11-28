@@ -32,10 +32,10 @@ complet qui sert aussi le site.
 2. Sur Render, créer un service Web relié à ce dépôt.
 3. Build Command : npm install
 4. Start Command : npm start
+   Root Directory : laisser vide (package.json est à la racine).
 5. Ajouter les variables d'environnement :
    NODE_ENV = production
-   ADMIN_PASSWORD = un mot de passe long et unique
-   JWT_SECRET = une longue clé aléatoire
+   JWT_SECRET = une longue clé aléatoire (obligatoire)
    REPSAPI_KEY = ta clé RepsAPI (ne la partage jamais)
    DB_PATH = /var/data/yexio.sqlite
    UPLOAD_DIR = /var/data/uploads
@@ -61,3 +61,10 @@ MODIFICATION DES AVIS :
 - Seuls les comptes connectés peuvent envoyer un avis.
 - Un avis contient une note et un commentaire uniquement : aucune photo n'est demandée ni acceptée.
 - Les avis restent en attente de validation par l'administrateur avant affichage.
+
+ADMINISTRATION PAR PREMIER COMPTE
+- Le premier compte créé sur une base vide devient automatiquement administrateur.
+- Les comptes créés ensuite sont des comptes clients.
+- Le compte administrateur doit être créé avant de partager le site.
+- L'accès /admin.html et toutes les actions admin sont vérifiés côté serveur.
+- Si une ancienne base contient déjà des comptes, le compte ayant le plus petit ID est promu administrateur lors de la migration.

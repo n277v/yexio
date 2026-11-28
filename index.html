@@ -32,4 +32,4 @@
   <section class="section"><div class="section-head"><div><p class="eyebrow">INSPIRATION</p><h2>Outfits</h2></div><a href="outfits.html" class="more">Voir la galerie →</a></div><div class="outfit-teaser"><div class="outfit-icon">✧</div><div><h3>Compose ton univers</h3><p class="muted">Retrouve les idées de tenues dans la galerie Outfits.</p></div><a class="btn" href="outfits.html">Explorer</a></div></section>
 </main><footer>YEXIO <span>•</span> Ton univers, tes découvertes.</footer>
 <script src="app.js"></script><script>Yexio.home();</script>
-</body></html>
+<script>fetch('/api/user/me').then(r=>r.ok?r.json():null).then(u=>{document.querySelectorAll('a[href="admin.html"]').forEach(a=>a.hidden=!(u&&u.isAdmin));}).catch(()=>document.querySelectorAll('a[href="admin.html"]').forEach(a=>a.hidden=true));</script></body></html>
