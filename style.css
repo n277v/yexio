@@ -370,3 +370,32 @@ button:not(.btn){border-radius:10px;border:1px solid rgba(255,255,255,.14);backg
 button:not(.btn):hover{background:rgba(157,77,255,.16);border-color:rgba(194,145,255,.42)}
 .product-seller a{color:#d5b3ff;font-weight:700;text-decoration:underline;text-decoration-color:rgba(213,179,255,.4);text-underline-offset:3px}
 .product-seller a:hover{color:#fff;text-decoration-color:#fff}
+
+
+/* Boutons YEXIO : finition premium, contrastée et homogène */
+.btn,.panel button,.admin-sidebar button{
+ display:inline-flex;align-items:center;justify-content:center;gap:9px;
+ min-height:44px;padding:11px 19px;border:1px solid rgba(218,184,255,.30);
+ border-radius:12px;color:#fff;font:600 13px 'DM Sans',sans-serif;
+ letter-spacing:.15px;text-align:center;text-decoration:none;
+ background:linear-gradient(135deg,rgba(130,53,211,.96),rgba(174,77,245,.9));
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 6px 18px rgba(0,0,0,.22);
+ backdrop-filter:blur(12px);
+ transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease,background .18s ease;
+}
+.btn:hover,.panel button:hover,.admin-sidebar button:hover{
+ filter:none;transform:translateY(-2px);border-color:rgba(229,203,255,.65);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 9px 26px rgba(157,77,255,.25);
+}
+.btn:active,.panel button:active{transform:translateY(0) scale(.98)}
+.btn.secondary,.btn.btn-secondary{
+ color:#eee5fb;background:linear-gradient(135deg,rgba(255,255,255,.105),rgba(157,77,255,.14));
+ border-color:rgba(255,255,255,.18);box-shadow:inset 0 1px 0 rgba(255,255,255,.1);
+}
+.btn.secondary:hover,.btn.btn-secondary:hover{
+ background:linear-gradient(135deg,rgba(255,255,255,.16),rgba(157,77,255,.24));
+ border-color:rgba(205,166,255,.5);
+}
+.btn:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid #c99aff;outline-offset:3px}
+.btn:disabled,button:disabled{opacity:.52;cursor:not-allowed;transform:none;box-shadow:none}
+@media(prefers-reduced-motion:reduce){.btn,.panel button{transition:none}}
