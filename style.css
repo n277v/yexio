@@ -420,3 +420,8 @@ button:not(.btn):hover{background:rgba(157,77,255,.16);border-color:rgba(194,145
 .qc-manual-item img{display:block;width:100%;height:180px;object-fit:cover;border-radius:8px}
 .qc-manual-item button{width:100%;margin-top:7px}
 #qc-files{cursor:pointer}
+
+
+/* Aperçu de l'image principale du produit */
+.main-image-preview{max-width:260px;margin:12px 0}
+.main-image-preview .qc-manual-item img{width:100%;height:220px;object-fit:contain;background:#100d18}
