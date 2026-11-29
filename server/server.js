@@ -98,6 +98,7 @@ function ensureColumn(table, column, definition) {
 ensureColumn("users", "role", "TEXT NOT NULL DEFAULT 'user'");
 ensureColumn("agents", "url_template", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("agents", "coupon_url", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("agents", "coupon_code", "TEXT NOT NULL DEFAULT " + "''");
 ensureColumn("products", "agent", "TEXT DEFAULT ''");
 ensureColumn("products", "seller", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("products", "sizes", "TEXT DEFAULT ''");
@@ -125,11 +126,21 @@ if (adminCount === 0) {
 
 db.prepare("DELETE FROM agents WHERE name IN ('Nova','Shadow','Pixel')").run();
 
-if (db.prepare("SELECT COUNT(*) AS total FROM agents").get().total === 0) {
-  db.prepare(`
-    INSERT INTO agents (name, url_template)
-    VALUES (?, ?)
-  `).run("Boonbuy", "https://boonbuy.com/product/weidian/{id}");
+// Default partner agents; update by name without changing existing products.
+const defaultAgents = [
+  ["BoonBuy", "https://boonbuy.com/product/weidian/{id}", "https://boonbuy.com/register?inviteCode=5EMNLAR3Y", "5EMNLAR3Y"],
+  ["BBDBuy", "https://www.bbdbuy.com/goods/WEIDIAN/{id}", "https://www.bbdbuy.com/register?inviteCode=CopioU", "CopioU"],
+  ["Hipobuy", "https://hipobuy.com/product/weidian/{id}", "https://hipobuy.com/register?inviteCode=LZ3WNOWGE", "LZ3WNOWGE"],
+  ["Litbuy", "https://litbuy.com/product/weidian/{id}", "https://litbuy.com/register?inviteCode=8SN9HBU9J", "8SN9HBU9J"],
+  ["LoveGoBuy", "https://www.lovegobuy.com/product?id={id}", "https://www.lovegobuy.com/?invite_code=5GZSST", "5GZSST"]
+];
+const findAgentByName = db.prepare("SELECT id FROM agents WHERE lower(name)=lower(?)");
+const updateDefaultAgent = db.prepare("UPDATE agents SET name=?,url_template=?,coupon_url=?,coupon_code=? WHERE id=?");
+const insertDefaultAgent = db.prepare("INSERT INTO agents(name,url_template,coupon_url,coupon_code) VALUES(?,?,?,?)");
+for (const agent of defaultAgents) {
+  const existing = findAgentByName.get(agent[0]);
+  if (existing) updateDefaultAgent.run(...agent, existing.id);
+  else insertDefaultAgent.run(...agent);
 }
 
 const categories = [
@@ -387,7 +398,7 @@ app.get("/api/categories", (_req, res) => res.json(categories));
 app.get("/api/agents", (_req, res) => {
   res.json(
     db.prepare(
-      "SELECT id,name,url_template,coupon_url FROM agents ORDER BY name"
+      "SELECT id,name,url_template,coupon_url,coupon_code FROM agents ORDER BY name"
     ).all()
   );
 });
@@ -396,6 +407,7 @@ app.post("/api/agents", adminOnly, (req, res) => {
   const name = clean(req.body.name, 80);
   const template = clean(req.body.url_template, 1000);
   const couponUrl = clean(req.body.coupon_url, 1000);
+  const couponCode = clean(req.body.coupon_code, 80);
 
   if (!name) {
     return res.status(400).json({ error: "Nom obligatoire." });
@@ -415,8 +427,8 @@ app.post("/api/agents", adminOnly, (req, res) => {
 
   try {
     const info = db.prepare(
-      "INSERT INTO agents(name,url_template,coupon_url) VALUES(?,?,?)"
-    ).run(name, template, couponUrl);
+      "INSERT INTO agents(name,url_template,coupon_url,coupon_code) VALUES(?,?,?,?)"
+    ).run(name, template, couponUrl, couponCode);
 
     res.json({ success: true, id: Number(info.lastInsertRowid) });
   } catch {
@@ -428,6 +440,7 @@ app.put("/api/agents/:id", adminOnly, (req, res) => {
   const name = clean(req.body.name, 80);
   const template = clean(req.body.url_template, 1000);
   const couponUrl = clean(req.body.coupon_url, 1000);
+  const couponCode = clean(req.body.coupon_code, 80);
 
   if (!name || !validAgentTemplate(template)) {
     return res.status(400).json({
@@ -443,8 +456,8 @@ app.put("/api/agents/:id", adminOnly, (req, res) => {
 
   try {
     const info = db.prepare(
-      "UPDATE agents SET name=?,url_template=?,coupon_url=? WHERE id=?"
-    ).run(name, template, couponUrl, Number(req.params.id));
+      "UPDATE agents SET name=?,url_template=?,coupon_url=?,coupon_code=? WHERE id=?"
+    ).run(name, template, couponUrl, couponCode, Number(req.params.id));
 
     if (!info.changes) {
       return res.status(404).json({ error: "Agent introuvable." });
