@@ -413,3 +413,10 @@ button:not(.btn):hover{background:rgba(157,77,255,.16);border-color:rgba(194,145
 .admin-faq-item p{margin:7px 0;color:var(--muted);white-space:pre-wrap}
 .admin-faq-item small{color:var(--muted)}
 .admin-faq-item .form-actions{display:flex;gap:8px;flex-wrap:wrap}
+
+
+/* Aperçu des photos QC ajoutées depuis les fichiers */
+.qc-manual-item{position:relative;min-width:0;padding:5px;border:1px solid var(--line);border-radius:13px;background:#100d18}
+.qc-manual-item img{display:block;width:100%;height:180px;object-fit:cover;border-radius:8px}
+.qc-manual-item button{width:100%;margin-top:7px}
+#qc-files{cursor:pointer}
