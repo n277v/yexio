@@ -122,6 +122,59 @@ const Yexio = (() => {
     form.elements[name].value = value ?? "";
   }
 
+  function manualQcUrls(form) {
+    return (form?.elements.qc_images?.value || "")
+      .split(/\\n/)
+      .map(url => url.trim())
+      .filter(Boolean);
+  }
+
+  function renderManualQcPreviews(form) {
+    const preview = document.getElementById("qc-manual-preview");
+    if (!preview || !form?.elements.qc_images) return;
+    const urls = manualQcUrls(form);
+    preview.innerHTML = urls.map((url,index) => `
+      <div class="qc-manual-item">
+        <img src="${esc(url)}" alt="Photo QC ajoutée ${index + 1}" loading="lazy">
+        <button type="button" data-remove-manual-qc="${index}" aria-label="Retirer cette photo">Retirer</button>
+      </div>
+    `).join("");
+    preview.querySelectorAll("[data-remove-manual-qc]").forEach(button => {
+      button.addEventListener("click", () => {
+        const next = manualQcUrls(form);
+        next.splice(Number(button.dataset.removeManualQc),1);
+        form.elements.qc_images.value = next.join("\\n");
+        renderManualQcPreviews(form);
+      });
+    });
+  }
+
+  async function uploadQcFiles(files, form, say) {
+    const input = document.getElementById("qc-files");
+    const urls = manualQcUrls(form);
+    if (!files.length) return;
+    if (say) say("Envoi des photos en cours…");
+    if (input) input.disabled = true;
+    try {
+      for (const file of files) {
+        const payload = new FormData();
+        payload.append("image",file);
+        const result = await api("/api/upload",{method:"POST",body:payload});
+        if (result?.url) urls.push(result.url);
+      }
+      form.elements.qc_images.value = [...new Set(urls)].join("\\n");
+      renderManualQcPreviews(form);
+      if (say) say(files.length + " photo(s) ajoutée(s). Elles seront enregistrées avec le produit.");
+    } catch (error) {
+      if (say) say("Erreur d'envoi : " + error.message);
+    } finally {
+      if (input) {
+        input.disabled = false;
+        input.value = "";
+      }
+    }
+  }
+
   // Choix de l'agent avec son bouton coupon.
   function setupAgentChoice() {
     const screen = document.getElementById("agent-screen");
@@ -975,6 +1028,7 @@ const Yexio = (() => {
 
             if (form.elements.qc_images) {
               form.elements.qc_images.value = (p.qc_images || []).join("\n");
+              renderManualQcPreviews(form);
             }
 
             const priceOutput = document.getElementById("qc-price");
@@ -1239,6 +1293,11 @@ const Yexio = (() => {
     const productForm = document.getElementById("product-form");
 
     if (productForm) ensureProductFields(productForm);
+    renderManualQcPreviews(productForm);
+
+    document.getElementById("qc-files")?.addEventListener("change", async event => {
+      await uploadQcFiles([...event.target.files],productForm,say);
+    });
 
     productForm?.addEventListener("submit",async e => {
       e.preventDefault();
@@ -1267,6 +1326,7 @@ const Yexio = (() => {
         });
 
         form.reset();
+        renderManualQcPreviews(form);
         if (form.elements.id) form.elements.id.value = "";
 
         const grid = document.getElementById("qc-photo-grid");
