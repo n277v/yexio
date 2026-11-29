@@ -77,6 +77,15 @@ CREATE TABLE IF NOT EXISTS outfits (
  image TEXT NOT NULL,
  created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS faqs (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ question TEXT NOT NULL,
+ answer TEXT NOT NULL,
+ active INTEGER NOT NULL DEFAULT 1,
+ position INTEGER NOT NULL DEFAULT 0,
+ created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 `);
 
 function ensureColumn(table, column, definition) {
@@ -323,6 +332,53 @@ function productValues(body) {
 
 app.get("/api/status", (_req, res) => {
   res.json({ success: true, message: "YEXIO fonctionne !" });
+});
+
+/* FAQ publique et administration */
+app.get("/api/faq", (_req, res) => {
+  res.json(db.prepare(
+    "SELECT id,question,answer FROM faqs WHERE active=1 ORDER BY position ASC,id ASC"
+  ).all());
+});
+
+app.get("/api/admin/faq", adminOnly, (_req, res) => {
+  res.json(db.prepare(
+    "SELECT * FROM faqs ORDER BY position ASC,id ASC"
+  ).all());
+});
+
+app.post("/api/admin/faq", adminOnly, (req, res) => {
+  const question = clean(req.body.question, 240);
+  const answer = clean(req.body.answer, 5000);
+  if (!question || !answer) {
+    return res.status(400).json({error:"La question et la réponse sont obligatoires."});
+  }
+  const position = Number(req.body.position) || 0;
+  const info = db.prepare(
+    "INSERT INTO faqs(question,answer,active,position) VALUES(?,?,1,?)"
+  ).run(question,answer,position);
+  res.json({success:true,id:Number(info.lastInsertRowid)});
+});
+
+app.put("/api/admin/faq/:id", adminOnly, (req, res) => {
+  const question = clean(req.body.question, 240);
+  const answer = clean(req.body.answer, 5000);
+  const active = req.body.active === false || req.body.active === 0 ? 0 : 1;
+  const position = Number(req.body.position) || 0;
+  if (!question || !answer) {
+    return res.status(400).json({error:"La question et la réponse sont obligatoires."});
+  }
+  const info = db.prepare(
+    "UPDATE faqs SET question=?,answer=?,active=?,position=? WHERE id=?"
+  ).run(question,answer,active,position,Number(req.params.id));
+  if (!info.changes) return res.status(404).json({error:"Question introuvable."});
+  res.json({success:true});
+});
+
+app.delete("/api/admin/faq/:id", adminOnly, (req, res) => {
+  const info = db.prepare("DELETE FROM faqs WHERE id=?").run(Number(req.params.id));
+  if (!info.changes) return res.status(404).json({error:"Question introuvable."});
+  res.json({success:true});
 });
 
 app.get("/api/categories", (_req, res) => res.json(categories));
