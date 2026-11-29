@@ -1,0 +1,1246 @@
+
+const Yexio = (() => {
+  const CATS = ["Pull","Chaussure","T-shirt","Short","Pantalon","Casquette","Montre","Électronique","Doudoune","Veste","Accessoire","Autre"];
+
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({
+    "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+  }[c]));
+
+  let agentsCache = [];
+
+  async function api(url, opts = {}) {
+    const r = await fetch(url, {
+      ...opts,
+      credentials: "same-origin",
+      headers: {
+        ...(opts.body instanceof FormData ? {} : {"Content-Type":"application/json"}),
+        ...(opts.headers || {})
+      }
+    });
+
+    const d = await r.json().catch(() => ({error:"Réponse serveur invalide."}));
+    if (!r.ok) throw new Error(d.error || "Erreur serveur.");
+    return d;
+  }
+
+  function normalizeOutfits(data) {
+    if (Array.isArray(data)) return data;
+    if (Array.isArray(data?.outfits)) return data.outfits;
+    return [];
+  }
+
+  async function getAgents() {
+    agentsCache = await api("/api/agents");
+    return agentsCache;
+  }
+
+  function selectedAgent() {
+    const saved = localStorage.getItem("yexio_agent");
+    return agentsCache.find(a =>
+      String(a.id) === saved || a.name === saved
+    ) || null;
+  }
+
+  function productLink(p) {
+    const agent = selectedAgent() || agentsCache.find(a => a.name === p.agent);
+
+    if (!agent?.url_template || !p.product_url) return p.product_url || "";
+
+    const match = p.product_url.match(
+      /(?:item\.html\?id=|\/item\/|\/product\/|weidian\.com\/item\.html\?itemID=)(\d+)/i
+    ) || p.product_url.match(/(\d{6,})/);
+
+    if (!match) return p.product_url;
+
+    return agent.url_template.replace("{id}", match[1]);
+  }
+
+  function card(p) {
+    return `
+      <a class="card product-card" href="produit.html?id=${encodeURIComponent(p.id)}">
+        ${p.image
+          ? `<img src="${esc(p.image)}" alt="${esc(p.title)}">`
+          : '<div class="card-art"><span>Y</span></div>'}
+        <div class="card-body">
+          <div class="card-meta">${esc(p.category)}</div>
+          <h3>${esc(p.title)}</h3>
+          <p>${esc(p.description || "Découvre cet article.")}</p>
+          <div class="card-bottom">
+            <small>${esc(p.agent || "YEXIO")}</small>
+            <b>${esc(p.price || "Voir la fiche")}</b>
+          </div>
+        </div>
+      </a>`;
+  }
+
+  async function products() {
+    return api("/api/products");
+  }
+
+  function setupCurrency() {
+    const selector = document.getElementById("currency-selector");
+    if (!selector) return;
+
+    const saved = localStorage.getItem("yexio_currency") || "EUR";
+    selector.value = saved;
+
+    selector.addEventListener("change", () => {
+      const currency = selector.value === "CNY" ? "CNY" : "EUR";
+      localStorage.setItem("yexio_currency", currency);
+      document.dispatchEvent(new CustomEvent("yexio:currencychange", {
+        detail:{currency}
+      }));
+    });
+  }
+
+  // Ajoute les champs de sauvegarde si le formulaire ne les possède pas.
+  function ensureProductFields(form) {
+    if (!form) return;
+
+    const fields = [
+      ["price", "hidden"],
+      ["weight_g", "hidden"],
+      ["weight_source", "hidden"],
+      ["agent", "hidden"],
+      ["sizes", "hidden"],
+      ["colors", "hidden"]
+    ];
+
+    fields.forEach(([name,type]) => {
+      if (!form.elements[name]) {
+        const input = document.createElement("input");
+        input.type = type;
+        input.name = name;
+        form.appendChild(input);
+      }
+    });
+  }
+
+  function setProductField(form, name, value) {
+    if (!form || !form.elements[name]) return;
+    form.elements[name].value = value ?? "";
+  }
+
+  // Choix de l'agent avec son bouton coupon.
+  function setupAgentChoice() {
+    const screen = document.getElementById("agent-screen");
+    const label = document.getElementById("agent-label");
+    const changeButton = document.getElementById("change-agent");
+    const options = document.getElementById("agent-options");
+
+    let couponButton = document.getElementById("yexio-agent-coupon");
+
+    if (!couponButton && label) {
+      couponButton = document.createElement("a");
+      couponButton.id = "yexio-agent-coupon";
+      couponButton.className = "btn btn-secondary";
+      couponButton.textContent = "🎟️ Voir le coupon";
+      couponButton.target = "_blank";
+      couponButton.rel = "noopener noreferrer";
+      couponButton.style.marginLeft = "10px";
+
+      if (changeButton) {
+        changeButton.insertAdjacentElement("afterend", couponButton);
+      } else {
+        label.insertAdjacentElement("afterend", couponButton);
+      }
+    }
+
+    const updateLabel = () => {
+      const agent = selectedAgent();
+
+      if (label) {
+        label.textContent = agent
+          ? "Agent : " + agent.name
+          : "Agent : —";
+      }
+
+      if (couponButton) {
+        const coupon = agent?.coupon_url || "";
+
+        if (/^https?:\/\//i.test(coupon)) {
+          couponButton.href = coupon;
+          couponButton.hidden = false;
+        } else {
+          couponButton.hidden = true;
+          couponButton.removeAttribute("href");
+        }
+      }
+    };
+
+    const drawOptions = () => {
+      if (!options) return;
+
+      options.innerHTML = agentsCache.map(a => `
+        <button class="btn agent-choice" type="button"
+          data-agent-id="${esc(a.id)}"
+          style="display:block;width:100%;margin:10px 0;">
+          ${esc(a.name)}
+        </button>
+      `).join("") || '<p class="empty">Aucun agent disponible pour le moment.</p>';
+
+      options.querySelectorAll("[data-agent-id]").forEach(button => {
+        button.addEventListener("click", () => {
+          localStorage.setItem("yexio_agent", button.dataset.agentId);
+          screen?.classList.remove("show");
+          updateLabel();
+        });
+      });
+    };
+
+    drawOptions();
+    updateLabel();
+
+    if (!selectedAgent() && screen) screen.classList.add("show");
+
+    changeButton?.addEventListener("click", () => {
+      drawOptions();
+      screen?.classList.add("show");
+    });
+
+    return {drawOptions,updateLabel};
+  }
+
+  function addAccountAccess() {
+    if (
+      document.getElementById("account-modal") ||
+      document.getElementById("yexio-account-open") ||
+      document.getElementById("register-button")
+    ) return;
+
+    const header = document.querySelector("header");
+    if (!header) return;
+
+    const button = document.createElement("button");
+    button.id = "yexio-account-open";
+    button.className = "btn btn-secondary";
+    button.type = "button";
+    button.textContent = "Créer un compte";
+
+    const nav = header.querySelector("nav") || header;
+    nav.appendChild(button);
+
+    const modal = document.createElement("div");
+    modal.id = "yexio-account-modal";
+    modal.className = "agent-screen";
+    modal.innerHTML = `
+      <div class="panel" style="width:min(420px,92vw);margin:auto;padding:25px;">
+        <button type="button" id="yexio-account-close" class="btn btn-secondary">Fermer</button>
+        <h2>Ton compte YEXIO</h2>
+        <p id="yexio-account-message">Connecte-toi ou crée ton compte.</p>
+        <form id="yexio-account-form">
+          <label>Pseudo
+            <input name="username" minlength="3" maxlength="24" required autocomplete="username">
+          </label>
+          <label>Mot de passe
+            <input name="password" type="password" minlength="8" required autocomplete="new-password">
+          </label>
+          <button class="btn" type="submit">Se connecter</button>
+          <button class="btn btn-secondary" type="button" id="yexio-register">Créer un compte</button>
+          <button class="btn btn-secondary" type="button" id="yexio-logout" hidden>Se déconnecter</button>
+        </form>
+      </div>`;
+
+    document.body.appendChild(modal);
+
+    const form = modal.querySelector("#yexio-account-form");
+    const message = modal.querySelector("#yexio-account-message");
+
+    button.onclick = () => modal.classList.add("show");
+    modal.querySelector("#yexio-account-close").onclick =
+      () => modal.classList.remove("show");
+
+    form.onsubmit = async e => {
+      e.preventDefault();
+      try {
+        await api("/api/user/login", {
+          method:"POST",
+          body:JSON.stringify({
+            username:form.elements.username.value,
+            password:form.elements.password.value
+          })
+        });
+        message.textContent = "Connexion réussie !";
+        await accountStatus();
+      } catch (err) {
+        message.textContent = err.message;
+      }
+    };
+
+    modal.querySelector("#yexio-register").onclick = async () => {
+      try {
+        await api("/api/register", {
+          method:"POST",
+          body:JSON.stringify({
+            username:form.elements.username.value,
+            password:form.elements.password.value
+          })
+        });
+        message.textContent = "Compte créé avec succès !";
+        await accountStatus();
+      } catch (err) {
+        message.textContent = err.message;
+      }
+    };
+
+    modal.querySelector("#yexio-logout").onclick = async () => {
+      try {
+        await api("/api/user/logout", {method:"POST"});
+        message.textContent = "Déconnexion réussie.";
+        form.elements.username.hidden = false;
+        form.elements.password.hidden = false;
+        form.querySelector('[type="submit"]').hidden = false;
+        modal.querySelector("#yexio-register").hidden = false;
+        modal.querySelector("#yexio-logout").hidden = true;
+      } catch (err) {
+        message.textContent = err.message;
+      }
+    };
+
+    async function accountStatus() {
+      try {
+        const u = await api("/api/user/me");
+        message.textContent = "Connecté en tant que " + u.username;
+        form.elements.username.hidden = true;
+        form.elements.password.hidden = true;
+        form.querySelector('[type="submit"]').hidden = true;
+        modal.querySelector("#yexio-register").hidden = true;
+        modal.querySelector("#yexio-logout").hidden = false;
+      } catch {
+        // Visiteur non connecté.
+      }
+    }
+
+    accountStatus();
+  }
+
+  async function home() {
+    try {
+      const [items] = await Promise.all([products(),getAgents()]);
+
+      const popular = document.getElementById("popular-list");
+      const newest = document.getElementById("new-list");
+
+      if (popular) {
+        popular.innerHTML = items.slice(0,3).map(card).join("") ||
+          '<p class="empty">Le catalogue arrive bientôt.</p>';
+      }
+
+      if (newest) {
+        newest.innerHTML = [...items].reverse().slice(0,3).map(card).join("") ||
+          '<p class="empty">Aucun article pour le moment.</p>';
+      }
+
+      setupAgentChoice();
+      setupCurrency();
+      addAccountAccess();
+
+      const search = document.getElementById("search");
+      search?.addEventListener("input", () => {
+        const q = search.value.toLowerCase();
+        if (popular) {
+          popular.innerHTML = items.filter(p =>
+            (p.title + " " + p.description + " " + p.category)
+              .toLowerCase().includes(q)
+          ).map(card).join("") || '<p class="empty">Aucun résultat.</p>';
+        }
+      });
+
+      await loadHomeOutfits();
+    } catch (e) {
+      document.getElementById("popular-list")
+        ?.insertAdjacentHTML("beforeend", `<p class="empty">${esc(e.message)}</p>`);
+    }
+  }
+
+  async function loadHomeOutfits() {
+    const target = document.getElementById("home-outfits");
+    if (!target) return;
+
+    try {
+      const outfits = normalizeOutfits(await api("/api/outfits"));
+      target.innerHTML = outfits.slice(0,3).map(outfitCard).join("") ||
+        '<p class="empty">Aucune tenue publiée pour le moment.</p>';
+    } catch (e) {
+      console.error("Chargement galerie Outfits :", e);
+      target.innerHTML = '<p class="empty">Impossible de charger la galerie.</p>';
+    }
+  }
+
+  function outfitCard(outfit) {
+    if (!outfit || !outfit.image) return "";
+
+    return `
+      <article class="outfit-card">
+        <img
+          src="${esc(outfit.image)}"
+          alt="Outfit"
+          loading="lazy"
+        >
+      </article>`;
+  }
+
+  async function list(type) {
+    const target = document.getElementById("page-list");
+    if (!target) return;
+
+    try {
+      if (type === "outfits") {
+        const outfits = normalizeOutfits(await api("/api/outfits"));
+        target.innerHTML = outfits.map(outfitCard).join("") ||
+          '<p class="empty">Aucune tenue publiée pour le moment.</p>';
+        return;
+      }
+
+      const all = await products();
+      const items = type === "new" ? [...all].reverse() : all;
+
+      target.innerHTML = items.map(card).join("") ||
+        '<p class="empty">Aucun article pour le moment.</p>';
+    } catch (e) {
+      target.textContent = e.message;
+    }
+  }
+
+  // Catalogue : prend aussi en compte la catégorie passée dans l'URL.
+  async function catalog() {
+    const target = document.getElementById("page-list");
+    const filter = document.getElementById("category-filter");
+    const search = document.getElementById("catalog-search");
+    if (!target) return;
+
+    try {
+      const [all, catsData] = await Promise.all([
+        products(),
+        api("/api/categories")
+      ]);
+
+      // Accepte les deux formats : tableau de textes ou objet avec categories.
+      const cats = Array.isArray(catsData)
+        ? catsData
+        : Array.isArray(catsData?.categories)
+          ? catsData.categories
+          : [];
+
+      const categoryNames = cats
+        .map(c => typeof c === "string" ? c : c?.name || c?.category || "")
+        .filter(Boolean);
+
+      // Récupère la catégorie cliquée depuis la page d'accueil.
+      const params = new URLSearchParams(window.location.search);
+      const requestedCategory = params.get("category") || "";
+
+      if (filter) {
+        filter.innerHTML =
+          '<option value="">Toutes les catégories</option>' +
+          categoryNames.map(c =>
+            `<option value="${esc(c)}">${esc(c)}</option>`
+          ).join("");
+
+        // Sélectionne la catégorie demandée, sans tenir compte des majuscules.
+        const matchingCategory = categoryNames.find(c =>
+          c.toLowerCase() === requestedCategory.trim().toLowerCase()
+        );
+
+        if (matchingCategory) {
+          filter.value = matchingCategory;
+        }
+      }
+
+      const draw = () => {
+        const q = (search?.value || "").trim().toLowerCase();
+        const c = filter?.value || "";
+
+        const arr = all.filter(p => {
+          const searchable = [
+            p.title,
+            p.description,
+            p.category,
+            p.agent
+          ].join(" ").toLowerCase();
+
+          const sameCategory = !c ||
+            String(p.category || "").toLowerCase() === c.toLowerCase();
+
+          return sameCategory && (!q || searchable.includes(q));
+        });
+
+        target.innerHTML = arr.map(card).join("") ||
+          '<p class="empty">Aucun article dans cette catégorie.</p>';
+      };
+
+      if (filter) filter.onchange = draw;
+      if (search) search.oninput = draw;
+
+      draw();
+
+      // Permet de revenir à toutes les catégories via le menu.
+      if (filter && requestedCategory && !filter.value) {
+        filter.value = "";
+      }
+    } catch (e) {
+      target.textContent = e.message;
+    }
+  }
+
+  async function product() {
+    const id = new URLSearchParams(location.search).get("id");
+    const root = document.getElementById("product-detail");
+    if (!root) return;
+
+    try {
+      const [p] = await Promise.all([
+        api("/api/products/" + encodeURIComponent(id)),
+        getAgents()
+      ]);
+
+      const link = productLink(p);
+
+      root.innerHTML = `
+        <div class="product-detail">
+          ${p.image
+            ? `<img class="product-main-image" src="${esc(p.image)}" alt="${esc(p.title)}">`
+            : '<div class="card-art"><span>Y</span></div>'}
+          <div>
+            <p class="eyebrow">${esc(p.category)}</p>
+            <h1>${esc(p.title)}</h1>
+            <h2>${esc(p.price || "Prix non renseigné")}</h2>
+            <p>${esc(p.description)}</p>
+            ${p.weight_g ? `<p><b>Poids :</b> ${esc(p.weight_g)} g${p.weight_source === "estimated" ? " (estimé)" : ""}</p>` : ""}
+            <p><b>Agent sélectionné :</b> ${esc(selectedAgent()?.name || p.agent || "—")}</p>
+            ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Voir le produit chez mon agent ↗</a>` : ""}
+          </div>
+        </div>
+
+        <section class="section">
+          <h2>Photos QC</h2>
+          <div class="qc-grid">
+            ${(p.qc_images || []).map(u =>
+              `<img src="${esc(u)}" alt="Photo QC" loading="lazy">`
+            ).join("") ||
+              '<p class="muted">Aucune photo QC pour le moment.</p>'}
+          </div>
+        </section>
+
+        <section class="section">
+          <h2>Avis des visiteurs</h2>
+          <div class="review-list">
+            ${(p.reviews || []).map(r => `
+              <article class="panel">
+                <b>${esc(r.author)}</b> · ${"★".repeat(Number(r.rating) || 0)}
+                <p>${esc(r.comment)}</p>
+              </article>`).join("") ||
+              '<p class="muted">Pas encore d’avis validé.</p>'}
+          </div>
+        </section>
+
+        <section class="section">
+          <h2>Donner ton avis</h2>
+          <div class="panel" id="account-panel">
+            <p id="account-status">Connecte-toi ou crée un compte pour publier un avis.</p>
+            <form id="account-form">
+              <label>Pseudo (3 à 24 caractères)
+                <input name="username" minlength="3" maxlength="24" required autocomplete="username">
+              </label>
+              <label>Mot de passe (8 caractères minimum)
+                <input name="password" type="password" minlength="8" required autocomplete="current-password">
+              </label>
+              <button class="btn" type="submit">Se connecter</button>
+              <button class="btn btn-secondary" type="button" id="register-button">Créer un compte</button>
+              <button class="btn btn-secondary" type="button" id="user-logout" hidden>Se déconnecter</button>
+              <p id="account-message" aria-live="polite"></p>
+            </form>
+          </div>
+
+          <form id="review-form" class="panel" hidden>
+            <label>Note
+              <select name="rating">
+                <option value="5">5 étoiles</option>
+                <option value="4">4 étoiles</option>
+                <option value="3">3 étoiles</option>
+                <option value="2">2 étoiles</option>
+                <option value="1">1 étoile</option>
+              </select>
+            </label>
+            <label>Commentaire
+              <textarea name="comment" minlength="3" maxlength="1000" required></textarea>
+            </label>
+            <p class="muted">Les avis sont vérifiés avant leur publication. Les photos ne sont pas acceptées.</p>
+            <button class="btn">Envoyer l’avis</button>
+            <p id="review-message" aria-live="polite"></p>
+          </form>
+        </section>`;
+
+      const accountForm = document.getElementById("account-form");
+      const accountMessage = document.getElementById("account-message");
+      const reviewForm = document.getElementById("review-form");
+      const accountStatus = document.getElementById("account-status");
+
+      async function refreshAccount() {
+        try {
+          const u = await api("/api/user/me");
+          accountStatus.textContent = "Connecté en tant que " + u.username;
+          reviewForm.hidden = false;
+          accountForm.elements.username.hidden = true;
+          accountForm.elements.password.hidden = true;
+          accountForm.querySelector('[type="submit"]').hidden = true;
+          document.getElementById("register-button").hidden = true;
+          document.getElementById("user-logout").hidden = false;
+        } catch {
+          reviewForm.hidden = true;
+        }
+      }
+
+      accountForm.onsubmit = async e => {
+        e.preventDefault();
+        try {
+          await api("/api/user/login", {
+            method:"POST",
+            body:JSON.stringify({
+              username:accountForm.elements.username.value,
+              password:accountForm.elements.password.value
+            })
+          });
+          accountMessage.textContent = "Connexion réussie.";
+          await refreshAccount();
+        } catch (err) {
+          accountMessage.textContent = err.message;
+        }
+      };
+
+      document.getElementById("register-button").onclick = async () => {
+        try {
+          await api("/api/register", {
+            method:"POST",
+            body:JSON.stringify({
+              username:accountForm.elements.username.value,
+              password:accountForm.elements.password.value
+            })
+          });
+          accountMessage.textContent = "Compte créé !";
+          await refreshAccount();
+        } catch (err) {
+          accountMessage.textContent = err.message;
+        }
+      };
+
+      document.getElementById("user-logout").onclick = async () => {
+        try {
+          await api("/api/user/logout",{method:"POST"});
+          location.reload();
+        } catch (err) {
+          accountMessage.textContent = err.message;
+        }
+      };
+
+      await refreshAccount();
+
+      reviewForm.onsubmit = async e => {
+        e.preventDefault();
+        const b = Object.fromEntries(new FormData(e.target).entries());
+        b.product_id = id;
+
+        try {
+          const d = await api("/api/reviews",{
+            method:"POST",
+            body:JSON.stringify(b)
+          });
+          document.getElementById("review-message").textContent = d.message;
+          e.target.reset();
+        } catch (err) {
+          document.getElementById("review-message").textContent = err.message;
+        }
+      };
+    } catch (e) {
+      root.innerHTML = `<p class="empty">${esc(e.message)}</p>`;
+    }
+  }
+
+  function extractPhotoUrls(data) {
+    const found = new Set();
+    const seen = new Set();
+
+    function visit(value, depth = 0) {
+      if (!value || depth > 7) return;
+      if (typeof value === "string") {
+        if (/^https?:\/\/.+\.(jpg|jpeg|png|webp)(\?.*)?$/i.test(value)) {
+          found.add(value);
+        }
+        return;
+      }
+      if (typeof value !== "object" || seen.has(value)) return;
+      seen.add(value);
+
+      if (Array.isArray(value)) {
+        value.forEach(v => visit(v,depth + 1));
+        return;
+      }
+
+      for (const [key,v] of Object.entries(value)) {
+        if (typeof v === "string" &&
+          /image|photo|picture|img|url/i.test(key) &&
+          /^https?:\/\//i.test(v)) {
+          found.add(v);
+        } else {
+          visit(v,depth + 1);
+        }
+      }
+    }
+
+    visit(data);
+    return [...found];
+  }
+
+  // La route /api/lookup renvoie les prix et le poids.
+  function extractLookupInfo(data) {
+    const toNumber = value => {
+      if (value === null || value === undefined || value === "") return null;
+      const n = Number(String(value).replace(",", "."));
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
+
+    let price = toNumber(data?.price);
+    let weight = toNumber(data?.weight_g);
+
+    if (price === null || weight === null) {
+      function visit(value, depth = 0) {
+        if (!value || typeof value !== "object" || depth > 6) return;
+
+        if (Array.isArray(value)) {
+          value.forEach(v => visit(v, depth + 1));
+          return;
+        }
+
+        for (const [key,v] of Object.entries(value)) {
+          const k = key.toLowerCase();
+          const n = toNumber(v);
+
+          if (n !== null && price === null && /price|yuan|cny/.test(k)) {
+            price = n;
+          }
+
+          if (n !== null && weight === null && /weight|gram|grams|weight_g/.test(k)) {
+            weight = n;
+          }
+
+          if (v && typeof v === "object") visit(v, depth + 1);
+        }
+      }
+
+      visit(data?.raw || data);
+    }
+
+    return {
+      price,
+      weight,
+      weight_source: data?.weight_source || ""
+    };
+  }
+
+  async function findQC() {
+    const button = document.getElementById("find-qc");
+    const form = document.getElementById("product-form");
+    const message = document.getElementById("qc-message");
+    const grid = document.getElementById("qc-photo-grid");
+    const info = document.getElementById("qc-info");
+    const priceOutput = document.getElementById("qc-price");
+    const weightOutput = document.getElementById("qc-weight");
+
+    if (!button || !form) return;
+
+    ensureProductFields(form);
+
+    const url = form.elements.product_url?.value.trim();
+    if (!url || !/^https:\/\/(www\.)?weidian\.com\//i.test(url)) {
+      if (message) message.textContent = "Entre d'abord un lien Weidian valide en HTTPS.";
+      return;
+    }
+
+    button.disabled = true;
+    button.textContent = "Recherche en cours…";
+    if (message) message.textContent = "Recherche des photos QC et des informations…";
+    if (grid) grid.innerHTML = "";
+    if (info) info.hidden = true;
+
+    try {
+      const [qcResult,lookupResult] = await Promise.allSettled([
+        api("/api/qc?url=" + encodeURIComponent(url)),
+        api("/api/lookup?url=" + encodeURIComponent(url))
+      ]);
+
+      let photos = [];
+      let details = {price:null,weight:null,weight_source:""};
+      const errors = [];
+
+      if (qcResult.status === "fulfilled") {
+        photos = extractPhotoUrls(qcResult.value);
+      } else {
+        errors.push("Photos QC : " + qcResult.reason.message);
+      }
+
+      if (lookupResult.status === "fulfilled") {
+        details = extractLookupInfo(lookupResult.value);
+
+        if (details.price !== null) {
+          setProductField(form, "price", String(details.price) + " €");
+        }
+
+        if (details.weight !== null) {
+          setProductField(form, "weight_g", details.weight);
+          setProductField(form, "weight_source", details.weight_source);
+        }
+      } else {
+        errors.push("Prix/poids : " + lookupResult.reason.message);
+      }
+
+      if (priceOutput) {
+        priceOutput.textContent = details.price !== null
+          ? details.price + " €"
+          : "Non renseigné";
+      }
+
+      if (weightOutput) {
+        weightOutput.textContent = details.weight !== null
+          ? details.weight + " g" +
+            (details.weight_source === "estimated" ? " (estimé)" : "")
+          : "Non renseigné";
+      }
+
+      if (info) info.hidden = false;
+
+      if (grid && photos.length) {
+        grid.innerHTML = photos.map((photo,index) => `
+          <button type="button" class="qc-photo-option" data-qc-photo="${esc(photo)}">
+            <img src="${esc(photo)}" alt="Photo QC ${index + 1}" loading="lazy">
+            <span>Choisir cette photo</span>
+          </button>
+        `).join("");
+
+        grid.querySelectorAll("[data-qc-photo]").forEach(photoButton => {
+          photoButton.addEventListener("click", () => {
+            const selectedUrl = photoButton.dataset.qcPhoto;
+            form.elements.image.value = selectedUrl;
+
+            if (form.elements.qc_images) {
+              const urls = [...grid.querySelectorAll("[data-qc-photo]")]
+                .map(el => el.dataset.qcPhoto);
+              form.elements.qc_images.value = urls.join("\n");
+            }
+
+            grid.querySelectorAll(".qc-photo-option").forEach(el =>
+              el.classList.remove("selected")
+            );
+            photoButton.classList.add("selected");
+
+            const selection = document.getElementById("qc-selection-message");
+            if (selection) selection.textContent = "Photo principale sélectionnée.";
+          });
+        });
+      }
+
+      if (message) {
+        if (photos.length) {
+          message.textContent = errors.length
+            ? "Photos trouvées. Certaines informations n'ont pas pu être récupérées : " + errors.join(" ")
+            : photos.length + " photo(s) QC trouvée(s). Choisis celle qui servira d'image principale.";
+        } else {
+          message.textContent = "Aucune photo QC trouvée. " +
+            (errors.length ? errors.join(" ") : "Tu peux continuer sans photo.");
+        }
+      }
+    } catch (err) {
+      if (message) message.textContent = err.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Rechercher les photos QC";
+    }
+  }
+
+  async function admin() {
+    const login = document.getElementById("login-form");
+    const editor = document.getElementById("admin-editor");
+    const msg = document.getElementById("admin-message");
+    const say = t => { if (msg) msg.textContent = t; };
+
+    async function show() {
+      await api("/api/admin/check");
+      if (login) login.hidden = true;
+      if (editor) editor.hidden = false;
+
+      await Promise.all([
+        loadAgents(),
+        loadProducts(),
+        loadReviews(),
+        loadOutfits()
+      ]);
+    }
+
+    async function loadAgents() {
+      const agents = await getAgents();
+      const list = document.getElementById("agent-list");
+      if (!list) return;
+
+      list.innerHTML = agents.map(a => `
+        <li>
+          <b>${esc(a.name)}</b>
+          <small>${esc(a.url_template || "Aucun modèle")}</small>
+          <button type="button" data-agent-delete="${esc(a.id)}">Supprimer</button>
+        </li>
+      `).join("") || "Aucun agent.";
+
+      list.querySelectorAll("[data-agent-delete]").forEach(button => {
+        button.onclick = async () => {
+          if (!confirm("Supprimer cet agent ?")) return;
+          try {
+            await api("/api/agents/" + encodeURIComponent(button.dataset.agentDelete), {
+              method:"DELETE"
+            });
+            await loadAgents();
+            say("Agent supprimé.");
+          } catch (e) {
+            say(e.message);
+          }
+        };
+      });
+    }
+
+    async function loadProducts() {
+      const all = await products();
+      const target = document.getElementById("admin-products");
+      if (!target) return;
+
+      target.innerHTML = all.map(p => `
+        <li>
+          ${esc(p.title)} — ${esc(p.category)}
+          ${p.price ? " — " + esc(p.price) : ""}
+          ${p.weight_g ? " — " + esc(p.weight_g) + " g" : ""}
+          <button type="button" data-edit="${p.id}">Modifier</button>
+          <button type="button" data-delete="${p.id}">Supprimer</button>
+        </li>
+      `).join("") || "Aucun article.";
+
+      target.querySelectorAll("[data-delete]").forEach(button => {
+        button.onclick = async () => {
+          if (!confirm("Supprimer cet article ?")) return;
+          try {
+            await api("/api/products/" + button.dataset.delete,{method:"DELETE"});
+            await loadProducts();
+            say("Article supprimé.");
+          } catch (e) {
+            say(e.message);
+          }
+        };
+      });
+
+      target.querySelectorAll("[data-edit]").forEach(button => {
+        button.onclick = async () => {
+          try {
+            const p = await api("/api/products/" + button.dataset.edit);
+            const form = document.getElementById("product-form");
+            if (!form) return;
+
+            ensureProductFields(form);
+
+            [
+              "title",
+              "category",
+              "product_url",
+              "image",
+              "description",
+              "price",
+              "weight_g",
+              "weight_source",
+              "agent",
+              "sizes",
+              "colors"
+            ].forEach(key => {
+              if (form.elements[key]) {
+                setProductField(form, key, p[key] ?? "");
+              }
+            });
+
+            if (form.elements.id) form.elements.id.value = p.id;
+
+            if (form.elements.qc_images) {
+              form.elements.qc_images.value = (p.qc_images || []).join("\n");
+            }
+
+            const priceOutput = document.getElementById("qc-price");
+            const weightOutput = document.getElementById("qc-weight");
+            const info = document.getElementById("qc-info");
+
+            if (priceOutput) priceOutput.textContent = p.price || "Non renseigné";
+            if (weightOutput) {
+              weightOutput.textContent = p.weight_g
+                ? p.weight_g + " g" + (p.weight_source === "estimated" ? " (estimé)" : "")
+                : "Non renseigné";
+            }
+            if (info) info.hidden = false;
+
+            const selection = document.getElementById("qc-selection-message");
+            if (selection) selection.textContent = p.image
+              ? "Image principale actuelle chargée."
+              : "Aucune image principale sélectionnée.";
+
+            window.scrollTo({top:0,behavior:"smooth"});
+          } catch (e) {
+            say(e.message);
+          }
+        };
+      });
+    }
+
+    async function loadReviews() {
+      const all = await api("/api/admin/reviews");
+      const target = document.getElementById("admin-reviews");
+      if (!target) return;
+
+      target.innerHTML = all.map(r => `
+        <li>
+          ${esc(r.author)} · ${r.rating}/5 — ${esc(r.comment)} [${esc(r.status)}]
+          ${r.status === "pending" ? `
+            <button data-review="${r.id}" data-status="approved">Valider</button>
+            <button data-review="${r.id}" data-status="rejected">Refuser</button>` : ""}
+        </li>
+      `).join("") || "Aucun avis.";
+
+      target.querySelectorAll("[data-review]").forEach(button => {
+        button.onclick = async () => {
+          try {
+            await api("/api/admin/reviews/" + button.dataset.review,{
+              method:"PATCH",
+              body:JSON.stringify({status:button.dataset.status})
+            });
+            await loadReviews();
+          } catch (e) {
+            say(e.message);
+          }
+        };
+      });
+    }
+
+    async function loadOutfits() {
+      const target = document.getElementById("admin-outfits");
+      if (!target) return;
+
+      try {
+        const outfits = normalizeOutfits(await api("/api/admin/outfits"));
+
+        target.innerHTML = outfits.map(outfit => {
+          if (!outfit.image) return "";
+
+          return `
+            <li class="admin-outfit-item">
+              <img
+                src="${esc(outfit.image)}"
+                alt="Outfit"
+                loading="lazy"
+                style="width:120px;height:150px;object-fit:cover;border-radius:10px;"
+              >
+              <button type="button" data-outfit-delete="${esc(outfit.id)}">
+                Supprimer
+              </button>
+            </li>
+          `;
+        }).join("") || "Aucun Outfit publié.";
+
+        target.querySelectorAll("[data-outfit-delete]").forEach(button => {
+          button.onclick = async () => {
+            if (!confirm("Supprimer cette photo ?")) return;
+
+            button.disabled = true;
+
+            try {
+              await api("/api/admin/outfits/" + encodeURIComponent(button.dataset.outfitDelete), {
+                method:"DELETE"
+              });
+              await loadOutfits();
+              await loadHomeOutfits();
+              say("Photo supprimée.");
+            } catch (e) {
+              button.disabled = false;
+              say(e.message);
+            }
+          };
+        });
+      } catch (e) {
+        target.textContent = "Erreur de chargement des Outfits : " + e.message;
+      }
+    }
+
+    const outfitForm = document.getElementById("outfit-form");
+    const outfitFiles = document.getElementById("outfit-files");
+    const outfitPreview = document.getElementById("outfit-preview");
+
+    if (outfitFiles) {
+      outfitFiles.removeAttribute("multiple");
+      outfitFiles.addEventListener("change", () => {
+        if (!outfitPreview) return;
+
+        outfitPreview.innerHTML = "";
+        const file = outfitFiles.files?.[0];
+
+        if (!file || !file.type.startsWith("image/")) return;
+
+        const image = document.createElement("img");
+        image.alt = "Aperçu de la photo Outfit";
+        const objectUrl = URL.createObjectURL(file);
+        image.src = objectUrl;
+        image.onload = () => URL.revokeObjectURL(objectUrl);
+        image.onerror = () => URL.revokeObjectURL(objectUrl);
+        outfitPreview.appendChild(image);
+      });
+    }
+
+    outfitForm?.addEventListener("submit", async e => {
+      e.preventDefault();
+
+      const file = outfitFiles?.files?.[0];
+
+      if (!file) {
+        say("Choisis une photo.");
+        return;
+      }
+
+      if (!["image/jpeg","image/png","image/webp","image/gif"].includes(file.type)) {
+        say("Format accepté : JPG, PNG, WEBP ou GIF.");
+        return;
+      }
+
+      const submitButton = outfitForm.querySelector('[type="submit"]');
+      if (submitButton) submitButton.disabled = true;
+
+      const formData = new FormData();
+      formData.append("image", file);
+
+      try {
+        await api("/api/admin/outfits", {
+          method:"POST",
+          body:formData
+        });
+
+        outfitForm.reset();
+        if (outfitPreview) outfitPreview.innerHTML = "";
+
+        await loadOutfits();
+        await loadHomeOutfits();
+
+        say("Photo Outfit publiée !");
+      } catch (err) {
+        say("Impossible de publier la photo : " + err.message);
+      } finally {
+        if (submitButton) submitButton.disabled = false;
+      }
+    });
+
+    try {
+      await show();
+    } catch (err) {
+      say("Accès réservé à un compte administrateur. Connecte-toi depuis le site puis recharge cette page.");
+    }
+
+    document.getElementById("find-qc")?.addEventListener("click",findQC);
+
+    const productForm = document.getElementById("product-form");
+
+    if (productForm) ensureProductFields(productForm);
+
+    productForm?.addEventListener("submit",async e => {
+      e.preventDefault();
+
+      const form = e.target;
+      ensureProductFields(form);
+
+      const data = Object.fromEntries(new FormData(form).entries());
+
+      data.qc_images = (data.qc_images || "")
+        .split(/\n/)
+        .map(url => url.trim())
+        .filter(Boolean);
+
+      const id = form.elements.id?.value;
+      delete data.id;
+
+      if (!data.price) delete data.price;
+      if (!data.weight_g) delete data.weight_g;
+      if (!data.weight_source) delete data.weight_source;
+
+      try {
+        await api(id ? "/api/products/" + encodeURIComponent(id) : "/api/products",{
+          method:id ? "PUT" : "POST",
+          body:JSON.stringify(data)
+        });
+
+        form.reset();
+        if (form.elements.id) form.elements.id.value = "";
+
+        const grid = document.getElementById("qc-photo-grid");
+        const info = document.getElementById("qc-info");
+        const message = document.getElementById("qc-message");
+        const selection = document.getElementById("qc-selection-message");
+
+        if (grid) grid.innerHTML = "";
+        if (info) info.hidden = true;
+        if (message) message.textContent = "";
+        if (selection) selection.textContent = "";
+
+        say("Article enregistré.");
+        await loadProducts();
+      } catch (err) {
+        say(err.message);
+      }
+    });
+
+    document.getElementById("add-agent")?.addEventListener("click",async () => {
+      try {
+        const name = document.getElementById("new-agent")?.value.trim();
+        const url_template = document.getElementById("new-agent-template")?.value.trim();
+        const coupon_url = document.getElementById("new-agent-coupon")?.value.trim();
+
+        await api("/api/agents",{
+          method:"POST",
+          body:JSON.stringify({name,url_template,coupon_url})
+        });
+
+        document.getElementById("new-agent").value = "";
+        document.getElementById("new-agent-template").value = "";
+        document.getElementById("new-agent-coupon").value = "";
+
+        await loadAgents();
+        say("Agent ajouté.");
+      } catch (e) {
+        say(e.message);
+      }
+    });
+
+    document.getElementById("logout")?.addEventListener("click",async () => {
+      try {
+        await api("/api/user/logout",{method:"POST"});
+        location.reload();
+      } catch (e) {
+        say(e.message);
+      }
+    });
+  }
+
+  async function converter() {
+    const button = document.getElementById("convert");
+    if (!button) return;
+
+    button.onclick = () => {
+      const value = document.getElementById("url").value.trim();
+      const output = document.getElementById("converted");
+
+      if (!/^https?:\/\//i.test(value)) {
+        output.hidden = false;
+        output.textContent = "Entre un lien valide commençant par https://";
+        return;
+      }
+
+      output.hidden = false;
+      output.textContent = "Lien vérifié : " + value;
+    };
+  }
+
+  return {home,list,catalog,product,admin,converter};
+})();
