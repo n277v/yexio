@@ -124,7 +124,7 @@ const Yexio = (() => {
 
   function manualQcUrls(form) {
     return (form?.elements.qc_images?.value || "")
-      .split(/\\n/)
+      .split(/\n/)
       .map(url => url.trim())
       .filter(Boolean);
   }
@@ -143,7 +143,7 @@ const Yexio = (() => {
       button.addEventListener("click", () => {
         const next = manualQcUrls(form);
         next.splice(Number(button.dataset.removeManualQc),1);
-        form.elements.qc_images.value = next.join("\\n");
+        form.elements.qc_images.value = next.join("\n");
         renderManualQcPreviews(form);
       });
     });
@@ -162,7 +162,7 @@ const Yexio = (() => {
         const result = await api("/api/upload",{method:"POST",body:payload});
         if (result?.url) urls.push(result.url);
       }
-      form.elements.qc_images.value = [...new Set(urls)].join("\\n");
+      form.elements.qc_images.value = [...new Set(urls)].join("\n");
       renderManualQcPreviews(form);
       if (say) say(files.length + " photo(s) ajoutée(s). Elles seront enregistrées avec le produit.");
     } catch (error) {
