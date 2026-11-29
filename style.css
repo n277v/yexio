@@ -358,3 +358,15 @@ footer span{color:#b56bff}
   #account-modal .agent-box{padding:22px 18px;border-radius:18px}
   #account-modal .agent-box h2{font-size:24px}
 }
+
+
+/* Boutons YEXIO : finition plus premium et cohérente */
+.btn{position:relative;isolation:isolate;border:1px solid rgba(220,190,255,.24);border-radius:12px;background:linear-gradient(115deg,rgba(118,43,208,.88),rgba(179,77,255,.78));box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 7px 22px rgba(0,0,0,.2);transition:transform .2s ease,border-color .2s ease,background .2s ease,box-shadow .2s ease}
+.btn:hover{filter:none;transform:translateY(-2px);border-color:rgba(225,195,255,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 10px 28px rgba(120,50,190,.22)}
+.btn:active{transform:translateY(0) scale(.98)}
+.btn.secondary{background:linear-gradient(135deg,rgba(255,255,255,.095),rgba(157,77,255,.10));border-color:rgba(255,255,255,.16);color:#eee5fb}
+.btn.secondary:hover{background:linear-gradient(135deg,rgba(255,255,255,.14),rgba(157,77,255,.2));border-color:rgba(194,145,255,.45)}
+button:not(.btn){border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07);color:inherit;padding:9px 13px;cursor:pointer;transition:background .18s ease,border-color .18s ease,transform .18s ease}
+button:not(.btn):hover{background:rgba(157,77,255,.16);border-color:rgba(194,145,255,.42)}
+.product-seller a{color:#d5b3ff;font-weight:700;text-decoration:underline;text-decoration-color:rgba(213,179,255,.4);text-underline-offset:3px}
+.product-seller a:hover{color:#fff;text-decoration-color:#fff}
