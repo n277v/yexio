@@ -66,7 +66,7 @@ const Yexio = (() => {
           <h3>${esc(p.title)}</h3>
           <p>${esc(p.description || "Découvre cet article.")}</p>
           <div class="card-bottom">
-            <small>${esc(p.agent || "YEXIO")}</small>
+            <small>${esc(p.seller || p.agent || "YEXIO")}</small>
             <b>${esc(p.price || "Voir la fiche")}</b>
           </div>
         </div>
@@ -102,6 +102,7 @@ const Yexio = (() => {
       ["weight_g", "hidden"],
       ["weight_source", "hidden"],
       ["agent", "hidden"],
+      ["seller", "hidden"],
       ["sizes", "hidden"],
       ["colors", "hidden"]
     ];
@@ -429,6 +430,7 @@ const Yexio = (() => {
       // Récupère la catégorie cliquée depuis la page d'accueil.
       const params = new URLSearchParams(window.location.search);
       const requestedCategory = params.get("category") || "";
+      const requestedSeller = params.get("vendeur") || "";
 
       if (filter) {
         filter.innerHTML =
@@ -461,8 +463,10 @@ const Yexio = (() => {
 
           const sameCategory = !c ||
             String(p.category || "").toLowerCase() === c.toLowerCase();
+          const sameSeller = !requestedSeller ||
+            String(p.seller || "").toLowerCase() === requestedSeller.toLowerCase();
 
-          return sameCategory && (!q || searchable.includes(q));
+          return sameCategory && sameSeller && (!q || searchable.includes(q));
         });
 
         target.innerHTML = arr.map(card).join("") ||
@@ -471,6 +475,11 @@ const Yexio = (() => {
 
       if (filter) filter.onchange = draw;
       if (search) search.oninput = draw;
+
+      if (requestedSeller) {
+        const heading = document.querySelector(".page h1");
+        if (heading) heading.textContent = "Articles de " + requestedSeller;
+      }
 
       draw();
 
@@ -508,6 +517,7 @@ const Yexio = (() => {
             <p>${esc(p.description)}</p>
             ${p.weight_g ? `<p><b>Poids :</b> ${esc(p.weight_g)} g${p.weight_source === "estimated" ? " (estimé)" : ""}</p>` : ""}
             <p><b>Agent sélectionné :</b> ${esc(selectedAgent()?.name || p.agent || "—")}</p>
+            ${p.seller ? `<p class="product-seller"><b>Vendeur :</b> <a href="catalogue.html?vendeur=${encodeURIComponent(p.seller)}">${esc(p.seller)}</a> <span class="muted">· Voir tous ses articles</span></p>` : ""}
             ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Voir le produit chez mon agent ↗</a>` : ""}
           </div>
         </div>
@@ -951,6 +961,7 @@ const Yexio = (() => {
               "weight_g",
               "weight_source",
               "agent",
+              "seller",
               "sizes",
               "colors"
             ].forEach(key => {
