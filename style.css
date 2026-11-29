@@ -399,3 +399,17 @@ button:not(.btn):hover{background:rgba(157,77,255,.16);border-color:rgba(194,145
 .btn:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid #c99aff;outline-offset:3px}
 .btn:disabled,button:disabled{opacity:.52;cursor:not-allowed;transform:none;box-shadow:none}
 @media(prefers-reduced-motion:reduce){.btn,.panel button{transition:none}}
+
+
+/* FAQ publique et gestion administrateur */
+.faq-list{display:grid;gap:12px;max-width:900px}
+.faq-item{padding:18px 20px;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.035)}
+.faq-item summary{cursor:pointer;font-weight:650;list-style:none;display:flex;justify-content:space-between;gap:14px}
+.faq-item summary::-webkit-details-marker{display:none}
+.faq-item summary:after{content:"+";color:#c99aff;font-size:20px;line-height:1}
+.faq-item[open] summary:after{content:"−"}
+.faq-item p{margin:14px 0 0;color:var(--muted);line-height:1.7;white-space:normal}
+.admin-faq-item{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.admin-faq-item p{margin:7px 0;color:var(--muted);white-space:pre-wrap}
+.admin-faq-item small{color:var(--muted)}
+.admin-faq-item .form-actions{display:flex;gap:8px;flex-wrap:wrap}
