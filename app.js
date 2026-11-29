@@ -1228,60 +1228,43 @@ const Yexio = (() => {
       const form = document.getElementById("product-form");
       const grid = document.getElementById("qc-photo-grid");
       const message = document.getElementById("qc-message");
-      if (!file || !form || !grid) return;
-
-      if (!file.type || !["image/jpeg","image/png","image/webp","image/gif"].includes(file.type)) {
-        if (message) message.textContent = "Format non accepté. Utilise JPG, PNG, WEBP ou GIF.";
-        event.target.value = "";
-        return;
+      if (!file) return;
+      if (!form || !grid) { if (message) message.textContent = "Formulaire QC introuvable. Recharge la page."; return; }
+      if (!["image/jpeg","image/png","image/webp","image/gif"].includes(file.type)) {
+        if (message) message.textContent = "Format non accepté. Choisis JPG, PNG, WEBP ou GIF."; event.target.value = ""; return;
       }
-
-      const uploadData = new FormData();
-      uploadData.append("image", file);
-      if (message) message.textContent = "Ajout de la photo à la galerie QC…";
-      event.target.disabled = true;
-
+      if (file.size > 15 * 1024 * 1024) {
+        if (message) message.textContent = "Photo trop lourde. La limite est de 15 Mo."; event.target.value = ""; return;
+      }
+      const localPreview = URL.createObjectURL(file);
+      const button = document.createElement("button");
+      button.type = "button"; button.className = "qc-photo-option"; button.disabled = true;
+      const image = document.createElement("img"); image.alt = "Aperçu de la photo QC"; image.loading = "lazy"; image.src = localPreview;
+      const caption = document.createElement("span"); caption.textContent = "Envoi en cours…";
+      button.append(image, caption); grid.appendChild(button); event.target.disabled = true;
+      if (message) message.textContent = "Aperçu affiché. Envoi de la photo au serveur…";
       try {
+        const uploadData = new FormData(); uploadData.append("image", file, file.name);
         const result = await api("/api/upload", {method:"POST", body:uploadData});
         const photoUrl = result?.url;
-        if (typeof photoUrl !== "string" || !photoUrl.trim()) {
-          throw new Error("Le serveur n'a pas renvoyé le lien de la photo.");
-        }
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "qc-photo-option";
-        button.dataset.qcPhoto = photoUrl;
-        const image = document.createElement("img");
-        image.alt = "Photo QC ajoutée";
-        image.loading = "lazy";
-        image.src = photoUrl;
-        image.addEventListener("error", () => {
-          if (message) message.textContent = "Photo envoyée, mais impossible de charger son aperçu. Vérifie le stockage /uploads sur Render.";
-        }, {once:true});
-        const caption = document.createElement("span");
-        caption.textContent = "Choisir cette photo";
-        button.append(image, caption);
+        if (typeof photoUrl !== "string" || !photoUrl.trim()) throw new Error("Le serveur n’a pas renvoyé le lien de la photo.");
+        button.dataset.qcPhoto = photoUrl; image.src = photoUrl;
+        image.addEventListener("load", () => URL.revokeObjectURL(localPreview), {once:true});
+        image.addEventListener("error", () => { image.src = localPreview; if (message) message.textContent = "Photo envoyée, mais l’aperçu serveur ne charge pas. Vérifie le stockage des fichiers sur Render."; }, {once:true});
+        button.disabled = false; caption.textContent = "Cliquer pour choisir comme image principale";
         button.addEventListener("click", () => {
-          form.elements.image.value = photoUrl;
-          renderMainImagePreview(form);
+          form.elements.image.value = photoUrl; renderMainImagePreview(form);
           const urls = [...grid.querySelectorAll("[data-qc-photo]")].map(el => el.dataset.qcPhoto);
-          if (form.elements.qc_images) form.elements.qc_images.value = urls.join("\\n");
-          grid.querySelectorAll(".qc-photo-option").forEach(el => el.classList.remove("selected"));
-          button.classList.add("selected");
-          const selection = document.getElementById("qc-selection-message");
-          if (selection) selection.textContent = "Photo principale sélectionnée.";
+          if (form.elements.qc_images) form.elements.qc_images.value = urls.join("\n");
+          grid.querySelectorAll(".qc-photo-option").forEach(el => el.classList.remove("selected")); button.classList.add("selected");
+          const selection = document.getElementById("qc-selection-message"); if (selection) selection.textContent = "Photo principale sélectionnée.";
         });
-        grid.appendChild(button);
-
         const urls = [...grid.querySelectorAll("[data-qc-photo]")].map(el => el.dataset.qcPhoto);
-        if (form.elements.qc_images) form.elements.qc_images.value = urls.join("\\n");
-        if (message) message.textContent = "Photo ajoutée à la galerie QC. Clique dessus pour la mettre en image principale.";
+        if (form.elements.qc_images) form.elements.qc_images.value = urls.join("\n");
+        if (message) message.textContent = "Photo ajoutée ! Elle est visible dans la galerie QC. Clique dessus pour la choisir.";
       } catch (error) {
-        if (message) message.textContent = "Impossible d'ajouter la photo : " + error.message;
-      } finally {
-        event.target.disabled = false;
-        event.target.value = "";
-      }
+        button.remove(); URL.revokeObjectURL(localPreview); if (message) message.textContent = "Échec de l’envoi : " + error.message;
+      } finally { event.target.disabled = false; event.target.value = ""; }
     });
 
     const faqForm = document.getElementById("faq-form");
