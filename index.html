@@ -9,18 +9,25 @@
 
 <style>
 .home-categories {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
-  gap: 14px;
+  display: flex;
+  gap: 12px;
   margin-top: 24px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 3px 2px 12px;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+  scrollbar-color: #76539b transparent;
 }
 
 .home-category {
   display: flex;
+  flex: 0 0 150px;
   align-items: center;
   justify-content: center;
   min-height: 76px;
   padding: 16px;
+  scroll-snap-align: start;
   border: 1px solid rgba(255,255,255,.12);
   border-radius: 14px;
   background: rgba(255,255,255,.035);
@@ -50,11 +57,13 @@
 
 @media (max-width: 600px) {
   .home-categories {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    gap: 9px;
+    margin-right: -5.5%;
+    padding-right: 5.5%;
   }
 
   .home-category {
+    flex-basis: 128px;
     min-height: 65px;
     padding: 12px;
   }
