@@ -1223,6 +1223,55 @@ const Yexio = (() => {
 
     document.getElementById("find-qc")?.addEventListener("click",findQC);
 
+    document.getElementById("qc-local-image")?.addEventListener("change", async event => {
+      const file = event.target.files?.[0];
+      const form = document.getElementById("product-form");
+      const grid = document.getElementById("qc-photo-grid");
+      const message = document.getElementById("qc-message");
+      if (!file || !form || !grid) return;
+
+      if (!/^image\\/(jpeg|png|webp|gif)$/i.test(file.type)) {
+        if (message) message.textContent = "Format non accepté. Utilise JPG, PNG, WEBP ou GIF.";
+        event.target.value = "";
+        return;
+      }
+
+      const uploadData = new FormData();
+      uploadData.append("image", file);
+      if (message) message.textContent = "Ajout de la photo à la galerie QC…";
+      event.target.disabled = true;
+
+      try {
+        const result = await api("/api/upload", {method:"POST", body:uploadData});
+        const photoUrl = result.url;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "qc-photo-option";
+        button.dataset.qcPhoto = photoUrl;
+        button.innerHTML = '<img src="' + esc(photoUrl) + '" alt="Photo QC ajoutée" loading="lazy"><span>Choisir cette photo</span>';
+        button.addEventListener("click", () => {
+          form.elements.image.value = photoUrl;
+          renderMainImagePreview(form);
+          const urls = [...grid.querySelectorAll("[data-qc-photo]")].map(el => el.dataset.qcPhoto);
+          if (form.elements.qc_images) form.elements.qc_images.value = urls.join("\\n");
+          grid.querySelectorAll(".qc-photo-option").forEach(el => el.classList.remove("selected"));
+          button.classList.add("selected");
+          const selection = document.getElementById("qc-selection-message");
+          if (selection) selection.textContent = "Photo principale sélectionnée.";
+        });
+        grid.appendChild(button);
+
+        const urls = [...grid.querySelectorAll("[data-qc-photo]")].map(el => el.dataset.qcPhoto);
+        if (form.elements.qc_images) form.elements.qc_images.value = urls.join("\\n");
+        if (message) message.textContent = "Photo ajoutée à la galerie QC. Clique dessus pour la mettre en image principale.";
+      } catch (error) {
+        if (message) message.textContent = "Impossible d'ajouter la photo : " + error.message;
+      } finally {
+        event.target.disabled = false;
+        event.target.value = "";
+      }
+    });
+
     const faqForm = document.getElementById("faq-form");
     faqForm?.addEventListener("submit",async e => {
       e.preventDefault();
