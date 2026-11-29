@@ -217,9 +217,27 @@
 
 
 
-    <section id="section-faq" class="section admin-section admin-coming-soon">
-      <h2>FAQ</h2>
-      <div class="panel"><p>Cette rubrique accueillera la gestion des questions et réponses affichées sur le site.</p><span class="muted">Gestion à connecter à la base de données lors de la prochaine étape.</span></div>
+    <section id="section-faq" class="section admin-section">
+      <h2>Gestion de la FAQ</h2>
+      <p class="muted">Ajoute ici les questions et réponses qui seront affichées sur la page d'accueil.</p>
+      <form id="faq-form" class="panel">
+        <input type="hidden" name="id">
+        <label>Question
+          <input name="question" maxlength="240" required placeholder="Ex. Comment utiliser YEXIO ?">
+        </label>
+        <label>Réponse
+          <textarea name="answer" rows="4" maxlength="5000" required placeholder="Écris la réponse ici..."></textarea>
+        </label>
+        <label>Ordre d'affichage
+          <input name="position" type="number" value="0" min="0">
+        </label>
+        <div class="form-actions">
+          <button class="btn" type="submit" id="faq-submit">Ajouter la question</button>
+          <button class="btn secondary" type="button" id="faq-cancel" hidden>Annuler la modification</button>
+        </div>
+      </form>
+      <h3>Questions enregistrées</h3>
+      <ul id="admin-faq-list" class="admin-list"></ul>
     </section>
 
     <section id="section-pages" class="section admin-section admin-coming-soon">
