@@ -245,6 +245,18 @@
     <div id="new-list" class="cards"></div>
   </section>
 
+  <section class="section" id="faq-section">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">BESOIN D'AIDE ?</p>
+        <h2>Questions fréquentes</h2>
+      </div>
+    </div>
+    <div id="home-faq" class="faq-list">
+      <p class="muted">Chargement des réponses...</p>
+    </div>
+  </section>
+
   <section class="section">
     <div class="section-head">
       <div>
@@ -293,6 +305,29 @@
       }
     })
     .catch(() => {});
+
+  // Chargement des questions fréquentes publiées depuis la base de données
+  async function loadHomeFaq() {
+    const target = $("home-faq");
+    if (!target) return;
+    try {
+      const response = await fetch("/api/faq");
+      if (!response.ok) throw new Error("FAQ indisponible");
+      const items = await response.json();
+      target.innerHTML = items.length ? items.map((item,index) => `
+        <details class="faq-item">
+          <summary>${escapeHtml(item.question)}</summary>
+          <p>${escapeHtml(item.answer).replace(/\\n/g,"<br>")}</p>
+        </details>
+      `).join("") : '<p class="muted">Aucune question pour le moment.</p>';
+    } catch {
+      target.innerHTML = '<p class="muted">Les réponses seront bientôt disponibles.</p>';
+    }
+  }
+  function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  }
+  loadHomeFaq();
 
   // Chargement des catégories
   async function loadHomeCategories() {
