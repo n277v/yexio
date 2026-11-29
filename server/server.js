@@ -90,6 +90,7 @@ ensureColumn("users", "role", "TEXT NOT NULL DEFAULT 'user'");
 ensureColumn("agents", "url_template", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("agents", "coupon_url", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("products", "agent", "TEXT DEFAULT ''");
+ensureColumn("products", "seller", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("products", "sizes", "TEXT DEFAULT ''");
 ensureColumn("products", "colors", "TEXT DEFAULT ''");
 ensureColumn("products", "weight_g", "REAL");
@@ -275,6 +276,7 @@ function productValues(body) {
     category: clean(body.category, 60),
     price: clean(body.price, 40),
     agent: clean(body.agent, 80),
+    seller: clean(body.seller, 100),
     product_url: clean(body.product_url, 1000),
     image: clean(body.image, 1000),
     description: clean(body.description, 3000),
@@ -584,11 +586,11 @@ app.post("/api/products", adminOnly, (req, res) => {
 
   const info = db.prepare(`
     INSERT INTO products(
-      title,category,price,agent,product_url,image,description,
+      title,category,price,agent,seller,product_url,image,description,
       sizes,colors,qc_images,weight_g,weight_source
     )
     VALUES(
-      @title,@category,@price,@agent,@product_url,@image,@description,
+      @title,@category,@price,@agent,@seller,@product_url,@image,@description,
       @sizes,@colors,@qc_images,@weight_g,@weight_source
     )
   `).run(b);
@@ -614,6 +616,7 @@ app.put("/api/products/:id", adminOnly, (req, res) => {
       category=@category,
       price=@price,
       agent=@agent,
+      seller=@seller,
       product_url=@product_url,
       image=@image,
       description=@description,
