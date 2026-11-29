@@ -233,3 +233,19 @@ footer span{color:#b56bff}
   .qc-photo-option img{height:145px}
   #admin-outfits li{align-items:flex-start}
 }
+
+
+/* Nouveau tableau de bord administrateur */
+.admin-page{max-width:1250px}
+.admin-layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:26px;align-items:start}
+.admin-sidebar{position:sticky;top:95px;display:grid;gap:7px;padding:18px;background:linear-gradient(145deg,#171321,#100e17);border:1px solid var(--line);border-radius:16px}
+.admin-sidebar-title{font-size:10px;letter-spacing:2px;color:#bd83ff;font-weight:700;margin:4px 8px 10px}
+.admin-sidebar>a{display:block;padding:11px 12px;border-radius:9px;color:#c7bdd6;font-size:13px;transition:background .2s,color .2s}
+.admin-sidebar>a:hover,.admin-sidebar>a:focus{background:#342047;color:#fff;outline:none}
+.admin-sidebar .admin-logout{margin-top:12px;width:100%}
+.admin-content{min-width:0}
+.admin-content>.admin-section:first-child{padding-top:0}
+.admin-content .admin-section{scroll-margin-top:100px}
+.admin-coming-soon .panel{color:#e9e1f2}
+.admin-coming-soon .panel p{margin:0}
+@media(max-width:850px){.admin-layout{grid-template-columns:1fr}.admin-sidebar{position:static;grid-template-columns:repeat(2,minmax(0,1fr))}.admin-sidebar-title{grid-column:1/-1}.admin-sidebar .admin-logout{grid-column:1/-1}}
