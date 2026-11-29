@@ -249,3 +249,112 @@ footer span{color:#b56bff}
 .admin-coming-soon .panel{color:#e9e1f2}
 .admin-coming-soon .panel p{margin:0}
 @media(max-width:850px){.admin-layout{grid-template-columns:1fr}.admin-sidebar{position:static;grid-template-columns:repeat(2,minmax(0,1fr))}.admin-sidebar-title{grid-column:1/-1}.admin-sidebar .admin-logout{grid-column:1/-1}}
+
+
+/* Navigation compacte et ergonomique sur mobile */
+@media(max-width:700px){
+  .topbar{
+    min-height:0;
+    position:sticky;
+    top:0;
+    display:grid;
+    grid-template-columns:auto 1fr;
+    align-items:center;
+    gap:8px 12px;
+    padding:10px 4%;
+    background:rgba(9,7,16,.88);
+    backdrop-filter:blur(18px);
+  }
+  .topbar nav{
+    grid-column:1/-1;
+    display:flex;
+    flex-wrap:nowrap;
+    gap:8px;
+    width:100%;
+    max-width:100%;
+    overflow-x:auto;
+    overflow-y:hidden;
+    white-space:nowrap;
+    padding:2px 0 5px;
+    scrollbar-width:none;
+    -webkit-overflow-scrolling:touch;
+  }
+  .topbar nav::-webkit-scrollbar{display:none}
+  .topbar nav a{
+    flex:0 0 auto;
+    padding:7px 11px;
+    border:1px solid rgba(255,255,255,.09);
+    border-radius:999px;
+    background:rgba(255,255,255,.045);
+    font-size:12px;
+  }
+  .topbar .header-actions{
+    display:flex;
+    justify-content:flex-end;
+    gap:6px;
+  }
+  .topbar .header-actions>*:not(#account-open){display:none!important}
+  .topbar #account-open{
+    margin:0;
+    padding:9px 12px;
+    font-size:12px;
+    white-space:nowrap;
+  }
+}
+
+/* Boutons légèrement translucides, sans changer la palette */
+.btn{
+  border:1px solid rgba(255,255,255,.13);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 5px 18px rgba(0,0,0,.12);
+  backdrop-filter:blur(10px);
+}
+.btn.secondary{
+  background:rgba(255,255,255,.075);
+  border-color:rgba(255,255,255,.14);
+}
+.btn.secondary:hover{
+  background:rgba(157,77,255,.18);
+  border-color:rgba(190,135,255,.42);
+}
+
+/* Fenêtre de compte plus soignée */
+#account-modal{background:rgba(5,4,12,.78);backdrop-filter:blur(12px);z-index:30}
+#account-modal .agent-box{
+  width:min(440px,100%);
+  max-height:min(88vh,720px);
+  overflow-y:auto;
+  padding:30px;
+  text-align:left;
+  border:1px solid rgba(255,255,255,.14);
+  border-radius:22px;
+  background:linear-gradient(145deg,rgba(31,23,46,.97),rgba(13,10,20,.98));
+  box-shadow:0 24px 80px rgba(0,0,0,.48),0 0 45px rgba(157,77,255,.12);
+}
+#account-modal .agent-box h2{
+  margin:12px 0 6px;
+  font:700 28px 'Space Grotesk',sans-serif;
+}
+#account-modal .agent-box>p{margin:0 0 22px;color:var(--muted)}
+#account-modal #account-close{float:right;margin:0;padding:8px 12px}
+#account-modal #account-form{display:grid;gap:14px}
+#account-modal #account-form label{gap:8px;color:#ddd2ed;font-size:13px}
+#account-modal #account-form input{
+  width:100%;
+  min-height:48px;
+  padding:13px 14px;
+  color:#fff;
+  background:rgba(4,3,9,.55);
+  border:1px solid rgba(255,255,255,.15);
+  border-radius:12px;
+  outline:none;
+}
+#account-modal #account-form input:focus{
+  border-color:#a66aff;
+  box-shadow:0 0 0 3px rgba(157,77,255,.16);
+}
+#account-modal #account-form .btn{width:100%;margin:0}
+@media(max-width:560px){
+  #account-modal{padding:14px}
+  #account-modal .agent-box{padding:22px 18px;border-radius:18px}
+  #account-modal .agent-box h2{font-size:24px}
+}
