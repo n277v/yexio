@@ -122,49 +122,27 @@ const Yexio = (() => {
     form.elements[name].value = value ?? "";
   }
 
-  function manualQcUrls(form) {
-    return (form?.elements.qc_images?.value || "")
-      .split(/\n/)
-      .map(url => url.trim())
-      .filter(Boolean);
+  function renderMainImagePreview(form) {
+    const preview = document.getElementById("main-image-preview");
+    const url = form?.elements.image?.value || "";
+    if (!preview) return;
+    preview.innerHTML = url
+      ? `<div class="qc-manual-item"><img src="${esc(url)}" alt="Aperçu de l'image principale"></div>`
+      : '<p class="muted">Aucune image principale sélectionnée.</p>';
   }
 
-  function renderManualQcPreviews(form) {
-    const preview = document.getElementById("qc-manual-preview");
-    if (!preview || !form?.elements.qc_images) return;
-    const urls = manualQcUrls(form);
-    preview.innerHTML = urls.map((url,index) => `
-      <div class="qc-manual-item">
-        <img src="${esc(url)}" alt="Photo QC ajoutée ${index + 1}" loading="lazy">
-        <button type="button" data-remove-manual-qc="${index}" aria-label="Retirer cette photo">Retirer</button>
-      </div>
-    `).join("");
-    preview.querySelectorAll("[data-remove-manual-qc]").forEach(button => {
-      button.addEventListener("click", () => {
-        const next = manualQcUrls(form);
-        next.splice(Number(button.dataset.removeManualQc),1);
-        form.elements.qc_images.value = next.join("\n");
-        renderManualQcPreviews(form);
-      });
-    });
-  }
-
-  async function uploadQcFiles(files, form, say) {
-    const input = document.getElementById("qc-files");
-    const urls = manualQcUrls(form);
-    if (!files.length) return;
-    if (say) say("Envoi des photos en cours…");
+  async function uploadMainImage(file, form, say) {
+    const input = document.getElementById("main-image-file");
+    if (!file) return;
+    if (say) say("Envoi de l'image principale…");
     if (input) input.disabled = true;
     try {
-      for (const file of files) {
-        const payload = new FormData();
-        payload.append("image",file);
-        const result = await api("/api/upload",{method:"POST",body:payload});
-        if (result?.url) urls.push(result.url);
-      }
-      form.elements.qc_images.value = [...new Set(urls)].join("\n");
-      renderManualQcPreviews(form);
-      if (say) say(files.length + " photo(s) ajoutée(s). Elles seront enregistrées avec le produit.");
+      const payload = new FormData();
+      payload.append("image",file);
+      const result = await api("/api/upload",{method:"POST",body:payload});
+      form.elements.image.value = result.url;
+      renderMainImagePreview(form);
+      if (say) say("Image principale ajoutée. Elle ne sera pas affichée dans les photos QC.");
     } catch (error) {
       if (say) say("Erreur d'envoi : " + error.message);
     } finally {
@@ -883,6 +861,7 @@ const Yexio = (() => {
           photoButton.addEventListener("click", () => {
             const selectedUrl = photoButton.dataset.qcPhoto;
             form.elements.image.value = selectedUrl;
+            renderMainImagePreview(form);
 
             if (form.elements.qc_images) {
               const urls = [...grid.querySelectorAll("[data-qc-photo]")]
@@ -1025,6 +1004,7 @@ const Yexio = (() => {
             });
 
             if (form.elements.id) form.elements.id.value = p.id;
+            renderMainImagePreview(form);
 
             if (form.elements.qc_images) {
               form.elements.qc_images.value = (p.qc_images || []).join("\n");
@@ -1292,11 +1272,13 @@ const Yexio = (() => {
 
     const productForm = document.getElementById("product-form");
 
-    if (productForm) ensureProductFields(productForm);
-    renderManualQcPreviews(productForm);
+    if (productForm) {
+      ensureProductFields(productForm);
+      renderMainImagePreview(productForm);
+    }
 
-    document.getElementById("qc-files")?.addEventListener("change", async event => {
-      await uploadQcFiles([...event.target.files],productForm,say);
+    document.getElementById("main-image-file")?.addEventListener("change", async event => {
+      await uploadMainImage(event.target.files?.[0],productForm,say);
     });
 
     productForm?.addEventListener("submit",async e => {
@@ -1326,7 +1308,7 @@ const Yexio = (() => {
         });
 
         form.reset();
-        renderManualQcPreviews(form);
+        renderMainImagePreview(form);
         if (form.elements.id) form.elements.id.value = "";
 
         const grid = document.getElementById("qc-photo-grid");
