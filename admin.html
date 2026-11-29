@@ -97,7 +97,14 @@
       </label>
 
       <input type="hidden" name="image" id="main-image">
-      <input type="hidden" name="qc_images" id="qc-images">
+      <label>Liens des photos QC (une URL par ligne)
+        <textarea name="qc_images" id="qc-images" rows="4"
+          placeholder="https://...&#10;https://..."></textarea>
+      </label>
+      <p class="muted">
+        Ajoute ici les liens des photos QC si la recherche automatique n'en trouve pas.
+        Laisse vide si aucune photo QC n'est disponible.
+      </p>
 
       <!-- RÉCUPÉRATION QC -->
       <section class="section">
