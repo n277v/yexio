@@ -1008,7 +1008,6 @@ const Yexio = (() => {
 
             if (form.elements.qc_images) {
               form.elements.qc_images.value = (p.qc_images || []).join("\n");
-              renderManualQcPreviews(form);
             }
 
             const priceOutput = document.getElementById("qc-price");
