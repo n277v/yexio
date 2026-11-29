@@ -167,9 +167,10 @@ const upload = multer({
       );
     }
   }),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, cb) => {
-    cb(null, ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.mimetype));
+    if (["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.mimetype)) cb(null, true);
+    else cb(new Error("Format refusé : utilise JPG, PNG, WEBP ou GIF."));
   }
 });
 
@@ -663,11 +664,14 @@ app.get("/api/products/:id", (req, res) => {
   res.json({ ...p, reviews });
 });
 
-app.post("/api/upload", adminOnly, upload.single("image"), (req, res) => {
-  if (!req.file) {
-    return res.status(400).json({ error: "Image invalide." });
-  }
-
+app.post("/api/upload", adminOnly, (req, res, next) => {
+  upload.single("image")(req, res, error => {
+    if (!error) return next();
+    if (error.code === "LIMIT_FILE_SIZE") return res.status(413).json({ error: "Photo trop lourde. Taille maximale : 15 Mo." });
+    return res.status(400).json({ error: error.message || "Impossible de lire cette image." });
+  });
+}, (req, res) => {
+  if (!req.file) return res.status(400).json({ error: "Aucune photo reçue. Réessaie avec un fichier JPG, PNG, WEBP ou GIF." });
   res.json({ url: "/uploads/" + req.file.filename });
 });
 
