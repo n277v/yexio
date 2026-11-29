@@ -581,7 +581,7 @@ const Yexio = (() => {
             ${(p.qc_images || []).map(u =>
               `<img src="${esc(u)}" alt="Photo QC" loading="lazy">`
             ).join("") ||
-              '<p class="muted">Aucune photo QC pour le moment.</p>'}
+              '<p class="muted">Pas encore de QC.</p>'}
           </div>
         </section>
 
