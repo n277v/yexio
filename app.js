@@ -131,27 +131,6 @@ const Yexio = (() => {
       : '<p class="muted">Aucune image principale sélectionnée.</p>';
   }
 
-  async function uploadMainImage(file, form, say) {
-    const input = document.getElementById("main-image-file");
-    if (!file) return;
-    if (say) say("Envoi de l'image principale…");
-    if (input) input.disabled = true;
-    try {
-      const payload = new FormData();
-      payload.append("image",file);
-      const result = await api("/api/upload",{method:"POST",body:payload});
-      form.elements.image.value = result.url;
-      renderMainImagePreview(form);
-      if (say) say("Image principale ajoutée. Elle ne sera pas affichée dans les photos QC.");
-    } catch (error) {
-      if (say) say("Erreur d'envoi : " + error.message);
-    } finally {
-      if (input) {
-        input.disabled = false;
-        input.value = "";
-      }
-    }
-  }
 
   // Choix de l'agent avec son bouton coupon.
   function setupAgentChoice() {
@@ -192,6 +171,9 @@ const Yexio = (() => {
 
         if (/^https?:\/\//i.test(coupon)) {
           couponButton.href = coupon;
+          couponButton.textContent = agent?.coupon_code
+            ? "🎟️ Code : " + agent.coupon_code
+            : "🎟️ Voir le coupon";
           couponButton.hidden = false;
         } else {
           couponButton.hidden = true;
@@ -927,6 +909,8 @@ const Yexio = (() => {
         <li>
           <b>${esc(a.name)}</b>
           <small>${esc(a.url_template || "Aucun modèle")}</small>
+          ${a.coupon_code ? `<small>Code promo : ${esc(a.coupon_code)}</small>` : ""}
+          ${a.coupon_url ? `<small><a href="${esc(a.coupon_url)}" target="_blank" rel="noopener noreferrer">Lien d’inscription</a></small>` : ""}
           <button type="button" data-agent-delete="${esc(a.id)}">Supprimer</button>
         </li>
       `).join("") || "Aucun agent.";
