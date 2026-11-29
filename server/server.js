@@ -265,6 +265,33 @@ function validWeidianUrl(value) {
   }
 }
 
+function normalizeProductUrl(value) {
+  try {
+    const url = new URL(String(value || "").trim());
+    url.protocol = "https:";
+    url.hostname = url.hostname.toLowerCase().replace(/^www\./, "");
+    url.hash = "";
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^(utm_.+|fbclid|gclid|spm|from|ref|source)$/i.test(key)) url.searchParams.delete(key);
+    }
+    url.searchParams.sort();
+    url.pathname = url.pathname.replace(/\/+$/, "") || "/";
+    return url.toString().replace(/\/$/, "");
+  } catch {
+    return String(value || "").trim().replace(/\s+/g, "").toLowerCase();
+  }
+}
+
+function findDuplicateProductUrl(productUrl, exceptId = null) {
+  const normalized = normalizeProductUrl(productUrl);
+  if (!normalized) return null;
+  const rows = db.prepare("SELECT id, title, product_url FROM products WHERE product_url <> ''").all();
+  return rows.find(row =>
+    (exceptId === null || Number(row.id) !== Number(exceptId)) &&
+    normalizeProductUrl(row.product_url) === normalized
+  ) || null;
+}
+
 function productValues(body) {
   const weight = Number(body.weight_g);
   const weightValue = Number.isFinite(weight) && weight > 0
@@ -584,6 +611,14 @@ app.post("/api/products", adminOnly, (req, res) => {
     });
   }
 
+  const duplicate = findDuplicateProductUrl(b.product_url);
+  if (duplicate) {
+    return res.status(409).json({
+      error: `Ce lien est déjà utilisé par « ${duplicate.title} » (article #${duplicate.id}).`,
+      duplicateId: duplicate.id
+    });
+  }
+
   const info = db.prepare(`
     INSERT INTO products(
       title,category,price,agent,seller,product_url,image,description,
@@ -607,6 +642,14 @@ app.put("/api/products/:id", adminOnly, (req, res) => {
   if (!b.title || !categories.includes(b.category)) {
     return res.status(400).json({
       error: "Titre et catégorie valides obligatoires."
+    });
+  }
+
+  const duplicate = findDuplicateProductUrl(b.product_url, req.params.id);
+  if (duplicate) {
+    return res.status(409).json({
+      error: `Ce lien est déjà utilisé par « ${duplicate.title} » (article #${duplicate.id}).`,
+      duplicateId: duplicate.id
     });
   }
 
