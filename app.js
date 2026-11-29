@@ -1230,7 +1230,7 @@ const Yexio = (() => {
       const message = document.getElementById("qc-message");
       if (!file || !form || !grid) return;
 
-      if (!/^image\\/(jpeg|png|webp|gif)$/i.test(file.type)) {
+      if (!file.type || !["image/jpeg","image/png","image/webp","image/gif"].includes(file.type)) {
         if (message) message.textContent = "Format non accepté. Utilise JPG, PNG, WEBP ou GIF.";
         event.target.value = "";
         return;
@@ -1243,12 +1243,24 @@ const Yexio = (() => {
 
       try {
         const result = await api("/api/upload", {method:"POST", body:uploadData});
-        const photoUrl = result.url;
+        const photoUrl = result?.url;
+        if (typeof photoUrl !== "string" || !photoUrl.trim()) {
+          throw new Error("Le serveur n'a pas renvoyé le lien de la photo.");
+        }
         const button = document.createElement("button");
         button.type = "button";
         button.className = "qc-photo-option";
         button.dataset.qcPhoto = photoUrl;
-        button.innerHTML = '<img src="' + esc(photoUrl) + '" alt="Photo QC ajoutée" loading="lazy"><span>Choisir cette photo</span>';
+        const image = document.createElement("img");
+        image.alt = "Photo QC ajoutée";
+        image.loading = "lazy";
+        image.src = photoUrl;
+        image.addEventListener("error", () => {
+          if (message) message.textContent = "Photo envoyée, mais impossible de charger son aperçu. Vérifie le stockage /uploads sur Render.";
+        }, {once:true});
+        const caption = document.createElement("span");
+        caption.textContent = "Choisir cette photo";
+        button.append(image, caption);
         button.addEventListener("click", () => {
           form.elements.image.value = photoUrl;
           renderMainImagePreview(form);
