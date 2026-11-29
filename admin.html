@@ -24,7 +24,7 @@
   </nav>
 </header>
 
-<main class="wrap page narrow">
+<main class="wrap page admin-page">
 
   <p class="eyebrow">ESPACE PRIVÉ</p>
   <h1>Administration</h1>
@@ -34,14 +34,26 @@
 
   <p id="admin-message" role="status" aria-live="polite"></p>
 
-  <div id="admin-editor" hidden>
+  <div id="admin-editor" class="admin-layout" hidden>
 
+    <aside class="admin-sidebar" aria-label="Menu de gestion">
+      <p class="admin-sidebar-title">GESTION DU SITE</p>
+      <a href="#section-catalogue">Catalogue</a>
+      <a href="#section-agents">Agents</a>
+      <a href="#section-outfits">Outfits</a>
+      <a href="#section-avis">Avis</a>
+      <a href="#section-faq">FAQ</a>
+      <a href="#section-pages">Pages du site</a>
+      <a href="#section-categories">Catégories</a>
+      <a href="#section-parametres">Paramètres</a>
+      <button class="btn secondary admin-logout" id="logout" type="button">Déconnexion</button>
+    </aside>
+
+    <div class="admin-content">
     <!-- PRODUITS -->
+    <section id="section-catalogue" class="admin-section">
     <div class="section-head">
       <h2>Ajouter ou modifier un produit</h2>
-      <button class="btn secondary" id="logout" type="button">
-        Déconnexion
-      </button>
     </div>
 
     <form id="product-form" class="panel">
@@ -125,9 +137,10 @@
       </button>
 
     </form>
+    </section>
 
     <!-- AGENTS -->
-    <section class="section">
+    <section id="section-agents" class="section admin-section">
       <h2>Gérer les agents</h2>
 
       <div class="panel">
@@ -154,7 +167,7 @@
     </section>
 
     <!-- OUTFITS -->
-    <section class="section">
+    <section id="section-outfits" class="section admin-section">
       <h2>Gérer les Outfits</h2>
 
       <form id="outfit-form" class="panel">
@@ -187,17 +200,39 @@
     </section>
 
     <!-- PRODUITS EXISTANTS -->
-    <section class="section">
+    <section id="section-produits-existants" class="section admin-section">
       <h2>Produits existants</h2>
       <ul id="admin-products" class="admin-list"></ul>
     </section>
 
     <!-- AVIS -->
-    <section class="section">
+    <section id="section-avis" class="section admin-section">
       <h2>Avis à modérer</h2>
       <ul id="admin-reviews" class="admin-list"></ul>
     </section>
 
+
+
+    <section id="section-faq" class="section admin-section admin-coming-soon">
+      <h2>FAQ</h2>
+      <div class="panel"><p>Cette rubrique accueillera la gestion des questions et réponses affichées sur le site.</p><span class="muted">Gestion à connecter à la base de données lors de la prochaine étape.</span></div>
+    </section>
+
+    <section id="section-pages" class="section admin-section admin-coming-soon">
+      <h2>Pages du site</h2>
+      <div class="panel"><p>Cette rubrique permettra d'activer ou désactiver des rubriques et de préparer de nouvelles pages.</p><span class="muted">Les pages existantes ne sont pas modifiées pour le moment.</span></div>
+    </section>
+
+    <section id="section-categories" class="section admin-section admin-coming-soon">
+      <h2>Catégories</h2>
+      <div class="panel"><p>Cette rubrique permettra d'ajouter, renommer, réordonner ou désactiver les catégories du catalogue.</p><span class="muted">Les catégories actuelles restent inchangées pour préserver les produits.</span></div>
+    </section>
+
+    <section id="section-parametres" class="section admin-section admin-coming-soon">
+      <h2>Paramètres</h2>
+      <div class="panel"><p>Cette rubrique regroupera les réglages généraux de YEXIO : textes, liens et affichage.</p><span class="muted">Aucun paramètre du site n'est modifié pour le moment.</span></div>
+    </section>
+    </div>
   </div>
 </main>
 
