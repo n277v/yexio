@@ -881,7 +881,8 @@ const Yexio = (() => {
         loadAgents(),
         loadProducts(),
         loadReviews(),
-        loadOutfits()
+        loadOutfits(),
+        loadFaq()
       ]);
     }
 
@@ -1030,6 +1031,59 @@ const Yexio = (() => {
       });
     }
 
+    async function loadFaq() {
+      const target = document.getElementById("admin-faq-list");
+      if (!target) return;
+      const all = await api("/api/admin/faq");
+      target.innerHTML = all.map(item => `
+        <li class="admin-faq-item">
+          <div><b>${esc(item.question)}</b><p>${esc(item.answer)}</p>
+          <small>${item.active ? "Publiée" : "Masquée"} · ordre ${item.position}</small></div>
+          <div class="form-actions">
+            <button type="button" data-faq-edit="${item.id}">Modifier</button>
+            <button type="button" data-faq-toggle="${item.id}" data-active="${item.active ? "1" : "0"}">${item.active ? "Masquer" : "Publier"}</button>
+            <button type="button" data-faq-delete="${item.id}">Supprimer</button>
+          </div>
+        </li>
+      `).join("") || "Aucune question pour le moment.";
+
+      target.querySelectorAll("[data-faq-edit]").forEach(button => {
+        button.onclick = () => {
+          const item = all.find(x => String(x.id) === button.dataset.faqEdit);
+          if (!item) return;
+          const form = document.getElementById("faq-form");
+          form.elements.id.value = item.id;
+          form.elements.question.value = item.question;
+          form.elements.answer.value = item.answer;
+          form.elements.position.value = item.position || 0;
+          document.getElementById("faq-submit").textContent = "Enregistrer les modifications";
+          document.getElementById("faq-cancel").hidden = false;
+          form.scrollIntoView({behavior:"smooth",block:"center"});
+        };
+      });
+      target.querySelectorAll("[data-faq-toggle]").forEach(button => {
+        button.onclick = async () => {
+          const item = all.find(x => String(x.id) === button.dataset.faqToggle);
+          if (!item) return;
+          try {
+            await api("/api/admin/faq/" + item.id,{method:"PUT",body:JSON.stringify({...item,active:!item.active})});
+            await loadFaq();
+            say("Visibilité de la question modifiée.");
+          } catch (e) { say(e.message); }
+        };
+      });
+      target.querySelectorAll("[data-faq-delete]").forEach(button => {
+        button.onclick = async () => {
+          if (!confirm("Supprimer définitivement cette question ?")) return;
+          try {
+            await api("/api/admin/faq/" + button.dataset.faqDelete,{method:"DELETE"});
+            await loadFaq();
+            say("Question supprimée.");
+          } catch (e) { say(e.message); }
+        };
+      });
+    }
+
     async function loadOutfits() {
       const target = document.getElementById("admin-outfits");
       if (!target) return;
@@ -1151,6 +1205,36 @@ const Yexio = (() => {
     }
 
     document.getElementById("find-qc")?.addEventListener("click",findQC);
+
+    const faqForm = document.getElementById("faq-form");
+    faqForm?.addEventListener("submit",async e => {
+      e.preventDefault();
+      const form = e.currentTarget;
+      const id = form.elements.id.value;
+      const payload = {
+        question:form.elements.question.value.trim(),
+        answer:form.elements.answer.value.trim(),
+        position:Number(form.elements.position.value) || 0
+      };
+      try {
+        await api(id ? "/api/admin/faq/" + encodeURIComponent(id) : "/api/admin/faq",{
+          method:id ? "PUT" : "POST",
+          body:JSON.stringify(payload)
+        });
+        form.reset();
+        form.elements.id.value = "";
+        document.getElementById("faq-submit").textContent = "Ajouter la question";
+        document.getElementById("faq-cancel").hidden = true;
+        await loadFaq();
+        say(id ? "Question modifiée." : "Question ajoutée et publiée.");
+      } catch (e) { say(e.message); }
+    });
+    document.getElementById("faq-cancel")?.addEventListener("click",() => {
+      faqForm?.reset();
+      if (faqForm?.elements.id) faqForm.elements.id.value = "";
+      document.getElementById("faq-submit").textContent = "Ajouter la question";
+      document.getElementById("faq-cancel").hidden = true;
+    });
 
     const productForm = document.getElementById("product-form");
 
