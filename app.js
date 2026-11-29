@@ -1260,10 +1260,6 @@ const Yexio = (() => {
       renderMainImagePreview(productForm);
     }
 
-    document.getElementById("main-image-file")?.addEventListener("change", async event => {
-      await uploadMainImage(event.target.files?.[0],productForm,say);
-    });
-
     productForm?.addEventListener("submit",async e => {
       e.preventDefault();
 
