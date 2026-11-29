@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#100d19"/><stop offset="1" stop-color="#302047"/></linearGradient><radialGradient id="glow"><stop stop-color="#9b5de5" stop-opacity=".45"/><stop offset="1" stop-color="#9b5de5" stop-opacity="0"/></radialGradient></defs>
+<rect width="1200" height="630" fill="url(#bg)"/><circle cx="930" cy="210" r="360" fill="url(#glow)"/>
+<rect x="82" y="82" width="94" height="94" rx="25" fill="#a78bfa"/><text x="129" y="151" font-family="Arial,sans-serif" font-size="68" font-weight="800" text-anchor="middle" fill="#171020">Y</text>
+<text x="205" y="151" font-family="Arial,sans-serif" font-size="52" font-weight="800" fill="#ffffff" letter-spacing="7">YEXIO</text>
+<text x="84" y="340" font-family="Arial,sans-serif" font-size="72" font-weight="800" fill="#ffffff">Explore. Découvre.</text>
+<text x="84" y="430" font-family="Arial,sans-serif" font-size="72" font-weight="800" fill="#c6a5ff">Partage.</text>
+<text x="88" y="510" font-family="Arial,sans-serif" font-size="27" fill="#d7cfe2">Ton catalogue de découvertes.</text>
+<path d="M850 420l55-110 55 110 110-55-55 110 55 55-110-55-55 110-55-110-110 55 55-110z" fill="#a78bfa" opacity=".14"/>
+</svg>
