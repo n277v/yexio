@@ -83,6 +83,11 @@ const Yexio = (() => {
   }
 
   function setupTheme() {
+    if (!document.querySelector('link[rel="icon"]')) {
+      const favicon = document.createElement("link");
+      favicon.rel = "icon"; favicon.type = "image/svg+xml"; favicon.href = "/favicon.svg";
+      document.head.appendChild(favicon);
+    }
     const header = document.querySelector(".topbar");
     if (!header || document.getElementById("theme-toggle")) return;
 
@@ -553,6 +558,8 @@ const Yexio = (() => {
             <p><b>Agent sélectionné :</b> ${esc(selectedAgent()?.name || p.agent || "—")}</p>
             ${p.seller ? `<p class="product-seller"><b>Vendeur :</b> <a href="catalogue.html?vendeur=${encodeURIComponent(p.seller)}">${esc(p.seller)}</a> <span class="muted">· Voir tous ses articles</span></p>` : ""}
             ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Voir le produit chez mon agent ↗</a>` : ""}
+            <button class="btn btn-secondary" type="button" id="share-product">Partager cet article ↗</button>
+            <p id="share-product-message" class="muted" aria-live="polite"></p>
           </div>
         </div>
 
@@ -614,6 +621,24 @@ const Yexio = (() => {
             <p id="review-message" aria-live="polite"></p>
           </form>
         </section>`;
+
+      const shareButton = document.getElementById("share-product");
+      shareButton?.addEventListener("click", async () => {
+        const shareUrl = location.origin + "/partage/" + encodeURIComponent(id);
+        const shareData = {title: p.title + " — YEXIO", text: p.description || "Découvre cet article sur YEXIO.", url: shareUrl};
+        const message = document.getElementById("share-product-message");
+        try {
+          if (navigator.share) await navigator.share(shareData);
+          else if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(shareUrl);
+            if (message) message.textContent = "Lien de partage copié !";
+          } else {
+            window.prompt("Copie ce lien :", shareUrl);
+          }
+        } catch (error) {
+          if (error?.name !== "AbortError" && message) message.textContent = "Impossible de partager : " + error.message;
+        }
+      });
 
       const accountForm = document.getElementById("account-form");
       const accountMessage = document.getElementById("account-message");
