@@ -77,19 +77,35 @@ const Yexio = (() => {
     return api("/api/products");
   }
 
-  function setupCurrency() {
-    const selector = document.getElementById("currency-selector");
-    if (!selector) return;
+  function setupTheme() {
+    const header = document.querySelector(".topbar");
+    if (!header || document.getElementById("theme-toggle")) return;
 
-    const saved = localStorage.getItem("yexio_currency") || "EUR";
-    selector.value = saved;
+    const oldCurrency = document.getElementById("currency-selector");
+    const button = document.createElement("button");
+    button.id = "theme-toggle";
+    button.type = "button";
+    button.className = "btn btn-secondary theme-toggle";
+    button.setAttribute("aria-label", "Changer le thème du site");
 
-    selector.addEventListener("change", () => {
-      const currency = selector.value === "CNY" ? "CNY" : "EUR";
-      localStorage.setItem("yexio_currency", currency);
-      document.dispatchEvent(new CustomEvent("yexio:currencychange", {
-        detail:{currency}
-      }));
+    if (oldCurrency) oldCurrency.replaceWith(button);
+    else {
+      const actions = header.querySelector(".header-actions");
+      if (actions) actions.appendChild(button);
+      else header.appendChild(button);
+    }
+
+    const applyTheme = theme => {
+      const selected = theme === "white" ? "white" : "blue";
+      document.body.classList.toggle("theme-white", selected === "white");
+      button.textContent = selected === "white" ? "☀️ Thème blanc" : "🌙 Thème bleu";
+      button.dataset.theme = selected;
+      localStorage.setItem("yexio_theme", selected);
+    };
+
+    applyTheme(localStorage.getItem("yexio_theme") || "blue");
+    button.addEventListener("click", () => {
+      applyTheme(button.dataset.theme === "white" ? "blue" : "white");
     });
   }
 
@@ -346,7 +362,7 @@ const Yexio = (() => {
       }
 
       setupAgentChoice();
-      setupCurrency();
+
       addAccountAccess();
 
       const search = document.getElementById("search");
@@ -1401,6 +1417,8 @@ const Yexio = (() => {
       output.textContent = "Lien vérifié : " + value;
     };
   }
+
+  setupTheme();
 
   return {home,list,catalog,product,admin,converter};
 })();
