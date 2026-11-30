@@ -1246,7 +1246,12 @@ const Yexio = (() => {
     const saveProduct = async e => {
       e.preventDefault();
 
-      const form = e.target;
+      // Le clic vient du bouton Publier, pas du formulaire lui-même.
+      const form = productForm || e.currentTarget?.form || e.target?.form || e.target;
+      if (!form || form.tagName !== "FORM") {
+        say("Formulaire article introuvable. Recharge la page.");
+        return;
+      }
       ensureProductFields(form);
 
       const data = Object.fromEntries(new FormData(form).entries());
