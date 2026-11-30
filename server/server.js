@@ -1220,6 +1220,53 @@ app.get("/api/lookup", adminOnly, async (req, res) => {
   }
 });
 
+// Aperçu de partage par article : les robots sociaux lisent ces métadonnées côté serveur.
+app.get("/partage/:id", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(404).send("Article introuvable.");
+
+    let product;
+    if (supabase) {
+      const { data, error } = await supabase.from("products").select("*").eq("id", id).maybeSingle();
+      if (error) throw error;
+      product = productRow(data);
+    } else {
+      product = productRow(db.prepare("SELECT * FROM products WHERE id=?").get(id));
+    }
+    if (!product) return res.status(404).send("Article introuvable.");
+
+    const escHtml = value => String(value ?? "").replace(/[&<>"']/g, ch => ({
+      "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+    }[ch]));
+    const title = product.title || "Article YEXIO";
+    const description = (product.description || "Découvre cet article sur YEXIO.").slice(0, 240);
+    const image = /^https:\/\//i.test(product.image || "")
+      ? product.image
+      : "https://yexio.onrender.com/og-image.svg";
+    const shareUrl = "https://yexio.onrender.com/partage/" + id;
+    const targetUrl = "https://yexio.onrender.com/produit.html?id=" + id;
+
+    res.type("html").send(`<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escHtml(title)} — YEXIO</title>
+<meta name="description" content="${escHtml(description)}">
+<meta property="og:type" content="product"><meta property="og:site_name" content="YEXIO">
+<meta property="og:url" content="${escHtml(shareUrl)}"><meta property="og:title" content="${escHtml(title)} — YEXIO">
+<meta property="og:description" content="${escHtml(description)}"><meta property="og:image" content="${escHtml(image)}">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${escHtml(title)} — YEXIO">
+<meta name="twitter:description" content="${escHtml(description)}"><meta name="twitter:image" content="${escHtml(image)}">
+<link rel="icon" href="/favicon.svg"><meta http-equiv="refresh" content="1;url=${escHtml(targetUrl)}">
+</head><body style="margin:0;background:#090710;color:#fff;font:16px Arial;display:grid;place-items:center;min-height:100vh;text-align:center">
+<div><h1>YEXIO</h1><p>Ouverture de ${escHtml(title)}…</p><a style="color:#c99aff" href="${escHtml(targetUrl)}">Voir l'article</a></div>
+<script>location.replace(${JSON.stringify(targetUrl)});</script></body></html>`);
+  } catch (error) {
+    console.error("Erreur aperçu partage :", error);
+    res.status(500).send("Impossible de préparer le partage de cet article.");
+  }
+});
+
 // FICHIERS STATIQUES
 app.use("/uploads", express.static(uploadDir));
 
