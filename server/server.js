@@ -257,7 +257,9 @@ function productRow(row) {
   let qc = [];
 
   try {
-    qc = JSON.parse(row.qc_images || "[]");
+    qc = Array.isArray(row.qc_images)
+      ? row.qc_images
+      : JSON.parse(row.qc_images || "[]");
     if (!Array.isArray(qc)) qc = [];
   } catch {
     qc = [];
