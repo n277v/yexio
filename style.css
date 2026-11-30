@@ -503,3 +503,20 @@ body.theme-white button:not(.btn):hover{
   background:#dce9fa;
   border-color:#9bb6df;
 }
+
+
+/* Mise en page plus large et grille compacte de 4 articles */
+.wrap{width:min(1480px,94%)}
+.cards{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.product-card{min-width:0}
+.product-card img{height:145px}
+.product-card .card-art{height:110px}
+.product-card .card-art span{font-size:52px}
+@media(max-width:950px){
+  .wrap{width:94%}
+  .cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:700px){
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+  .product-card img{height:130px}
+}
