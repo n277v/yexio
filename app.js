@@ -19,7 +19,12 @@ const Yexio = (() => {
     });
 
     const d = await r.json().catch(() => ({error:"Réponse serveur invalide."}));
-    if (!r.ok) throw new Error(d.error || "Erreur serveur.");
+    if (!r.ok) {
+      const error = new Error(d.error || "Erreur serveur.");
+      error.status = r.status;
+      error.data = d;
+      throw error;
+    }
     return d;
   }
 
@@ -1341,10 +1346,31 @@ const Yexio = (() => {
       if (!data.weight_source) delete data.weight_source;
 
       try {
-        await api(id ? "/api/products/" + encodeURIComponent(id) : "/api/products",{
+        const saveUrl = id ? "/api/products/" + encodeURIComponent(id) : "/api/products";
+        const saveOptions = {
           method:id ? "PUT" : "POST",
           body:JSON.stringify(data)
-        });
+        };
+
+        try {
+          await api(saveUrl, saveOptions);
+        } catch (err) {
+          if (err.status !== 409) throw err;
+
+          const continueAnyway = confirm(
+            err.message + "\n\nVeux-tu quand même publier cet article avec ce lien ?"
+          );
+          if (!continueAnyway) {
+            say("Publication annulée. L'article n'a pas été ajouté.");
+            return;
+          }
+
+          data.forceDuplicate = true;
+          await api(saveUrl, {
+            method:saveOptions.method,
+            body:JSON.stringify(data)
+          });
+        }
 
         form.reset();
         renderMainImagePreview(form);
