@@ -9,6 +9,7 @@ const cookieParser = require("cookie-parser");
 const multer = require("multer");
 const Database = require("better-sqlite3");
 const rateLimit = require("express-rate-limit");
+const { createClient } = require("@supabase/supabase-js");
 
 const app = express();
 app.set("trust proxy", 1);
@@ -18,6 +19,17 @@ app.use(cookieParser());
 const root = path.join(__dirname, "..");
 const dbPath = process.env.DB_PATH || path.join(root, "data", "yexio.sqlite");
 const uploadDir = process.env.UPLOAD_DIR || path.join(root, "uploads");
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+const supabase = supabaseUrl && supabaseSecretKey
+  ? createClient(supabaseUrl, supabaseSecretKey, {
+      auth: { persistSession: false, autoRefreshToken: false }
+    })
+  : null;
+
+if (!supabase) {
+  console.warn("YEXIO : Supabase non configuré, stockage local temporaire utilisé.");
+}
 
 fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 fs.mkdirSync(uploadDir, { recursive: true });
@@ -633,25 +645,47 @@ app.get("/api/admin/check", adminOnly, (_req, res) => {
 });
 
 // PRODUITS
-app.get("/api/products", (_req, res) => {
+app.get("/api/products", async (_req, res) => {
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("products")
+      .select("*")
+      .order("created_at", { ascending: false });
+    if (error) {
+      console.error("Supabase produits :", error);
+      return res.status(500).json({ error: "Impossible de charger les articles." });
+    }
+    return res.json((data || []).map(productRow));
+  }
+
   const rows = db.prepare(
     "SELECT * FROM products ORDER BY created_at DESC"
   ).all().map(productRow);
-
   res.json(rows);
 });
 
-app.get("/api/products/:id", (req, res) => {
-  const p = productRow(
-    db.prepare(
-      "SELECT * FROM products WHERE id=?"
-    ).get(Number(req.params.id))
-  );
+app.get("/api/products/:id", async (req, res) => {
+  let p;
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("products")
+      .select("*")
+      .eq("id", Number(req.params.id))
+      .maybeSingle();
+    if (error) {
+      console.error("Supabase article :", error);
+      return res.status(500).json({ error: "Impossible de charger cet article." });
+    }
+    p = productRow(data);
+  } else {
+    p = productRow(
+      db.prepare("SELECT * FROM products WHERE id=?").get(Number(req.params.id))
+    );
+  }
 
   if (!p) {
-    return res.status(404).json({
-      error: "Article introuvable."
-    });
+    return res.status(404).json({ error: "Article introuvable." });
   }
 
   const reviews = db.prepare(`
@@ -670,110 +704,166 @@ app.post("/api/upload", adminOnly, (req, res, next) => {
     if (error.code === "LIMIT_FILE_SIZE") return res.status(413).json({ error: "Photo trop lourde. Taille maximale : 15 Mo." });
     return res.status(400).json({ error: error.message || "Impossible de lire cette image." });
   });
-}, (req, res) => {
+}, async (req, res) => {
   if (!req.file) return res.status(400).json({ error: "Aucune photo reçue. Réessaie avec un fichier JPG, PNG, WEBP ou GIF." });
-  res.json({ url: "/uploads/" + req.file.filename });
+
+  if (!supabase) return res.json({ url: "/uploads/" + req.file.filename });
+
+  try {
+    const fileBuffer = await fs.promises.readFile(req.file.path);
+    const storagePath = "products/" + req.file.filename;
+    const { error } = await supabase.storage.from("yexio-images").upload(storagePath, fileBuffer, {
+      contentType: req.file.mimetype,
+      upsert: false
+    });
+    if (error) throw error;
+    const { data } = supabase.storage.from("yexio-images").getPublicUrl(storagePath);
+    await fs.promises.unlink(req.file.path).catch(() => {});
+    return res.json({ url: data.publicUrl });
+  } catch (error) {
+    await fs.promises.unlink(req.file.path).catch(() => {});
+    console.error("Erreur stockage Supabase :", error);
+    return res.status(502).json({ error: "Impossible d'enregistrer la photo dans le stockage permanent." });
+  }
 });
 
-app.post("/api/products", adminOnly, (req, res) => {
-  const b = productValues(req.body || {});
+function supabaseProductValues(values) {
+  return {
+    ...values,
+    qc_images: JSON.parse(values.qc_images || "[]")
+  };
+}
 
+async function findSupabaseDuplicate(productUrl, exceptId = null) {
+  const normalized = normalizeProductUrl(productUrl);
+  if (!normalized) return null;
+  const { data, error } = await supabase
+    .from("products")
+    .select("id,title,product_url")
+    .neq("product_url", "");
+  if (error) throw error;
+  return (data || []).find(row =>
+    (exceptId === null || Number(row.id) !== Number(exceptId)) &&
+    normalizeProductUrl(row.product_url) === normalized
+  ) || null;
+}
+
+app.post("/api/products", adminOnly, async (req, res) => {
+  const b = productValues(req.body || {});
   if (!b.title || !categories.includes(b.category)) {
-    return res.status(400).json({
-      error: "Titre et catégorie valides obligatoires."
-    });
+    return res.status(400).json({ error: "Titre et catégorie valides obligatoires." });
   }
 
-  const duplicate = findDuplicateProductUrl(b.product_url);
-  if (duplicate) {
-    return res.status(409).json({
+  try {
+    if (supabase) {
+      const duplicate = await findSupabaseDuplicate(b.product_url);
+      if (duplicate) return res.status(409).json({
+        error: `Ce lien est déjà utilisé par « ${duplicate.title} » (article #${duplicate.id}).`,
+        duplicateId: duplicate.id
+      });
+
+      const { data, error } = await supabase
+        .from("products")
+        .insert(supabaseProductValues(b))
+        .select("id")
+        .single();
+      if (error) throw error;
+      return res.json({ success: true, id: Number(data.id) });
+    }
+
+    const duplicate = findDuplicateProductUrl(b.product_url);
+    if (duplicate) return res.status(409).json({
       error: `Ce lien est déjà utilisé par « ${duplicate.title} » (article #${duplicate.id}).`,
       duplicateId: duplicate.id
     });
+
+    const info = db.prepare(`
+      INSERT INTO products(
+        title,category,price,agent,seller,product_url,image,description,
+        sizes,colors,qc_images,weight_g,weight_source
+      ) VALUES(
+        @title,@category,@price,@agent,@seller,@product_url,@image,@description,
+        @sizes,@colors,@qc_images,@weight_g,@weight_source
+      )
+    `).run(b);
+    return res.json({ success: true, id: Number(info.lastInsertRowid) });
+  } catch (error) {
+    console.error("Erreur ajout article :", error);
+    return res.status(500).json({ error: "Impossible d'enregistrer cet article." });
   }
-
-  const info = db.prepare(`
-    INSERT INTO products(
-      title,category,price,agent,seller,product_url,image,description,
-      sizes,colors,qc_images,weight_g,weight_source
-    )
-    VALUES(
-      @title,@category,@price,@agent,@seller,@product_url,@image,@description,
-      @sizes,@colors,@qc_images,@weight_g,@weight_source
-    )
-  `).run(b);
-
-  res.json({
-    success: true,
-    id: Number(info.lastInsertRowid)
-  });
 });
 
-app.put("/api/products/:id", adminOnly, (req, res) => {
+app.put("/api/products/:id", adminOnly, async (req, res) => {
   const b = productValues(req.body || {});
-
   if (!b.title || !categories.includes(b.category)) {
-    return res.status(400).json({
-      error: "Titre et catégorie valides obligatoires."
-    });
+    return res.status(400).json({ error: "Titre et catégorie valides obligatoires." });
   }
 
-  const duplicate = findDuplicateProductUrl(b.product_url, req.params.id);
-  if (duplicate) {
-    return res.status(409).json({
+  try {
+    if (supabase) {
+      const duplicate = await findSupabaseDuplicate(b.product_url, req.params.id);
+      if (duplicate) return res.status(409).json({
+        error: `Ce lien est déjà utilisé par « ${duplicate.title} » (article #${duplicate.id}).`,
+        duplicateId: duplicate.id
+      });
+
+      const { data, error } = await supabase
+        .from("products")
+        .update(supabaseProductValues(b))
+        .eq("id", Number(req.params.id))
+        .select("id")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) return res.status(404).json({ error: "Article introuvable." });
+      return res.json({ success: true });
+    }
+
+    const duplicate = findDuplicateProductUrl(b.product_url, req.params.id);
+    if (duplicate) return res.status(409).json({
       error: `Ce lien est déjà utilisé par « ${duplicate.title} » (article #${duplicate.id}).`,
       duplicateId: duplicate.id
     });
+
+    const info = db.prepare(`
+      UPDATE products SET
+        title=@title,category=@category,price=@price,agent=@agent,seller=@seller,
+        product_url=@product_url,image=@image,description=@description,
+        sizes=@sizes,colors=@colors,qc_images=@qc_images,
+        weight_g=@weight_g,weight_source=@weight_source
+      WHERE id=@id
+    `).run({ ...b, id: Number(req.params.id) });
+    if (!info.changes) return res.status(404).json({ error: "Article introuvable." });
+    return res.json({ success: true });
+  } catch (error) {
+    console.error("Erreur modification article :", error);
+    return res.status(500).json({ error: "Impossible de modifier cet article." });
   }
-
-  const info = db.prepare(`
-    UPDATE products SET
-      title=@title,
-      category=@category,
-      price=@price,
-      agent=@agent,
-      seller=@seller,
-      product_url=@product_url,
-      image=@image,
-      description=@description,
-      sizes=@sizes,
-      colors=@colors,
-      qc_images=@qc_images,
-      weight_g=@weight_g,
-      weight_source=@weight_source
-    WHERE id=@id
-  `).run({
-    ...b,
-    id: Number(req.params.id)
-  });
-
-  if (!info.changes) {
-    return res.status(404).json({
-      error: "Article introuvable."
-    });
-  }
-
-  res.json({ success: true });
 });
 
-app.delete("/api/products/:id", adminOnly, (req, res) => {
+app.delete("/api/products/:id", adminOnly, async (req, res) => {
   const id = Number(req.params.id);
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("products")
+      .delete()
+      .eq("id", id)
+      .select("id")
+      .maybeSingle();
+    if (error) {
+      console.error("Erreur suppression article :", error);
+      return res.status(500).json({ error: "Impossible de supprimer cet article." });
+    }
+    if (!data) return res.status(404).json({ error: "Article introuvable." });
+    return res.json({ success: true });
+  }
 
   const remove = db.transaction(() => {
     db.prepare("DELETE FROM reviews WHERE product_id=?").run(id);
-    return db.prepare(
-      "DELETE FROM products WHERE id=?"
-    ).run(id);
+    return db.prepare("DELETE FROM products WHERE id=?").run(id);
   });
-
   const info = remove();
-
-  if (!info.changes) {
-    return res.status(404).json({
-      error: "Article introuvable."
-    });
-  }
-
+  if (!info.changes) return res.status(404).json({ error: "Article introuvable." });
   res.json({ success: true });
 });
 
