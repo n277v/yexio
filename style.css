@@ -427,10 +427,10 @@ button:not(.btn):hover{background:rgba(157,77,255,.16);border-color:rgba(194,145
 .main-image-preview .qc-manual-item img{width:100%;height:220px;object-fit:contain;background:#100d18}
 
 
-/* Catalogue compact : cinq produits par ligne sur grand écran */
-.cards{grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
+/* Catalogue équilibré : cartes compactes sans réduire toute la page */
+.cards{grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
 .product-card{min-width:0;border-radius:13px}
-.product-card img{height:145px;object-fit:cover}
+.product-card img{height:170px;object-fit:cover}
 .product-card .card-body{padding:12px}
 .product-card .card-meta{font-size:9px;letter-spacing:1.2px}
 .product-card h3{font-size:15px;line-height:1.3;margin:7px 0}
@@ -459,8 +459,8 @@ body.theme-white .agent-box{color:#fff}
 body.theme-white .faq-item{background:#fff;border-color:#dce2ed}
 body.theme-white .admin-sidebar>a{color:#44516a}
 body.theme-white .admin-sidebar>a:hover{background:#edf3ff;color:#1f4d91}
-@media(max-width:1100px){.cards{grid-template-columns:repeat(4,minmax(0,1fr))}}
-@media(max-width:850px){.cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1100px){.cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.product-card img{height:125px}.product-card .card-body{padding:10px}.product-card h3{font-size:13px}.product-card p{font-size:10px;min-height:28px}}
 
 
