@@ -1236,6 +1236,82 @@ const Yexio = (() => {
       }
     });
 
+    const productForm = document.getElementById("product-form");
+
+    if (productForm) {
+      ensureProductFields(productForm);
+      renderMainImagePreview(productForm);
+    }
+
+    productForm?.addEventListener("submit",async e => {
+      e.preventDefault();
+
+      const form = e.target;
+      ensureProductFields(form);
+
+      const data = Object.fromEntries(new FormData(form).entries());
+
+      data.qc_images = (data.qc_images || "")
+        .split(/\n/)
+        .map(url => url.trim())
+        .filter(Boolean);
+
+      const id = form.elements.id?.value;
+      delete data.id;
+
+      if (!data.price) delete data.price;
+      if (!data.weight_g) delete data.weight_g;
+      if (!data.weight_source) delete data.weight_source;
+
+      try {
+        const saveUrl = id ? "/api/products/" + encodeURIComponent(id) : "/api/products";
+        const saveOptions = {
+          method:id ? "PUT" : "POST",
+          body:JSON.stringify(data)
+        };
+
+        try {
+          await api(saveUrl, saveOptions);
+        } catch (err) {
+          if (err.status !== 409) throw err;
+
+          const continueAnyway = confirm(
+            err.message + "\n\nVeux-tu quand même publier cet article avec ce lien ?"
+          );
+          if (!continueAnyway) {
+            say("Publication annulée. L'article n'a pas été ajouté.");
+            return;
+          }
+
+          data.forceDuplicate = true;
+          await api(saveUrl, {
+            method:saveOptions.method,
+            body:JSON.stringify(data)
+          });
+        }
+
+        form.reset();
+        renderMainImagePreview(form);
+        if (form.elements.id) form.elements.id.value = "";
+
+        const grid = document.getElementById("qc-photo-grid");
+        const info = document.getElementById("qc-info");
+        const message = document.getElementById("qc-message");
+        const selection = document.getElementById("qc-selection-message");
+
+        if (grid) grid.innerHTML = "";
+        if (info) info.hidden = true;
+        if (message) message.textContent = "";
+        if (selection) selection.textContent = "";
+
+        say("Article enregistré.");
+        await loadProducts();
+      } catch (err) {
+        say(err.message);
+      }
+    });
+
+
     try {
       await show();
     } catch (err) {
@@ -1316,81 +1392,6 @@ const Yexio = (() => {
       if (faqForm?.elements.id) faqForm.elements.id.value = "";
       document.getElementById("faq-submit").textContent = "Ajouter la question";
       document.getElementById("faq-cancel").hidden = true;
-    });
-
-    const productForm = document.getElementById("product-form");
-
-    if (productForm) {
-      ensureProductFields(productForm);
-      renderMainImagePreview(productForm);
-    }
-
-    productForm?.addEventListener("submit",async e => {
-      e.preventDefault();
-
-      const form = e.target;
-      ensureProductFields(form);
-
-      const data = Object.fromEntries(new FormData(form).entries());
-
-      data.qc_images = (data.qc_images || "")
-        .split(/\n/)
-        .map(url => url.trim())
-        .filter(Boolean);
-
-      const id = form.elements.id?.value;
-      delete data.id;
-
-      if (!data.price) delete data.price;
-      if (!data.weight_g) delete data.weight_g;
-      if (!data.weight_source) delete data.weight_source;
-
-      try {
-        const saveUrl = id ? "/api/products/" + encodeURIComponent(id) : "/api/products";
-        const saveOptions = {
-          method:id ? "PUT" : "POST",
-          body:JSON.stringify(data)
-        };
-
-        try {
-          await api(saveUrl, saveOptions);
-        } catch (err) {
-          if (err.status !== 409) throw err;
-
-          const continueAnyway = confirm(
-            err.message + "\n\nVeux-tu quand même publier cet article avec ce lien ?"
-          );
-          if (!continueAnyway) {
-            say("Publication annulée. L'article n'a pas été ajouté.");
-            return;
-          }
-
-          data.forceDuplicate = true;
-          await api(saveUrl, {
-            method:saveOptions.method,
-            body:JSON.stringify(data)
-          });
-        }
-
-        form.reset();
-        renderMainImagePreview(form);
-        if (form.elements.id) form.elements.id.value = "";
-
-        const grid = document.getElementById("qc-photo-grid");
-        const info = document.getElementById("qc-info");
-        const message = document.getElementById("qc-message");
-        const selection = document.getElementById("qc-selection-message");
-
-        if (grid) grid.innerHTML = "";
-        if (info) info.hidden = true;
-        if (message) message.textContent = "";
-        if (selection) selection.textContent = "";
-
-        say("Article enregistré.");
-        await loadProducts();
-      } catch (err) {
-        say(err.message);
-      }
     });
 
     document.getElementById("add-agent")?.addEventListener("click",async () => {
