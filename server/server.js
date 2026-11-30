@@ -759,7 +759,7 @@ app.post("/api/products", adminOnly, async (req, res) => {
   try {
     if (supabase) {
       const duplicate = await findSupabaseDuplicate(b.product_url);
-      if (duplicate) return res.status(409).json({
+      if (duplicate && req.body?.forceDuplicate !== true) return res.status(409).json({
         error: `Ce lien est déjà utilisé par « ${duplicate.title} » (article #${duplicate.id}).`,
         duplicateId: duplicate.id
       });
@@ -774,7 +774,7 @@ app.post("/api/products", adminOnly, async (req, res) => {
     }
 
     const duplicate = findDuplicateProductUrl(b.product_url);
-    if (duplicate) return res.status(409).json({
+    if (duplicate && req.body?.forceDuplicate !== true) return res.status(409).json({
       error: `Ce lien est déjà utilisé par « ${duplicate.title} » (article #${duplicate.id}).`,
       duplicateId: duplicate.id
     });
@@ -804,7 +804,7 @@ app.put("/api/products/:id", adminOnly, async (req, res) => {
   try {
     if (supabase) {
       const duplicate = await findSupabaseDuplicate(b.product_url, req.params.id);
-      if (duplicate) return res.status(409).json({
+      if (duplicate && req.body?.forceDuplicate !== true) return res.status(409).json({
         error: `Ce lien est déjà utilisé par « ${duplicate.title} » (article #${duplicate.id}).`,
         duplicateId: duplicate.id
       });
@@ -821,7 +821,7 @@ app.put("/api/products/:id", adminOnly, async (req, res) => {
     }
 
     const duplicate = findDuplicateProductUrl(b.product_url, req.params.id);
-    if (duplicate) return res.status(409).json({
+    if (duplicate && req.body?.forceDuplicate !== true) return res.status(409).json({
       error: `Ce lien est déjà utilisé par « ${duplicate.title} » (article #${duplicate.id}).`,
       duplicateId: duplicate.id
     });
