@@ -1243,7 +1243,7 @@ const Yexio = (() => {
       renderMainImagePreview(productForm);
     }
 
-    productForm?.addEventListener("submit",async e => {
+    const saveProduct = async e => {
       e.preventDefault();
 
       const form = e.target;
@@ -1307,8 +1307,20 @@ const Yexio = (() => {
         say("Article enregistré.");
         await loadProducts();
       } catch (err) {
-        say(err.message);
+        say("Échec de publication : " + err.message);
       }
+    };
+
+    const saveButton = document.getElementById("save-product");
+    saveButton?.addEventListener("click", event => {
+      event.preventDefault();
+      say("Clic détecté : enregistrement de l'article en cours…");
+      saveProduct(event);
+    });
+
+    productForm?.addEventListener("submit", event => {
+      event.preventDefault();
+      saveProduct(event);
     });
 
 
