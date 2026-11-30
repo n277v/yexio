@@ -791,7 +791,9 @@ app.post("/api/products", adminOnly, async (req, res) => {
     return res.json({ success: true, id: Number(info.lastInsertRowid) });
   } catch (error) {
     console.error("Erreur ajout article :", error);
-    return res.status(500).json({ error: "Impossible d'enregistrer cet article." });
+    return res.status(500).json({
+      error: "Erreur Supabase/SQLite : " + (error?.message || "impossible d'enregistrer l'article.")
+    });
   }
 });
 
