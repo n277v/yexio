@@ -60,26 +60,67 @@ const Yexio = (() => {
     return agent.url_template.replace("{id}", match[1]);
   }
 
+  let favoriteIdsCache = [];
+  async function loadFavoriteIds() {
+    try { favoriteIdsCache = await api("/api/favorites"); }
+    catch { favoriteIdsCache = []; }
+    return favoriteIdsCache;
+  }
+
   function card(p) {
+    const isFavorite = favoriteIdsCache.includes(Number(p.id));
     return `
-      <a class="card product-card" href="produit.html?id=${encodeURIComponent(p.id)}">
-        ${p.image
-          ? `<img src="${esc(p.image)}" alt="${esc(p.title)}">`
-          : '<div class="card-art"><span>Y</span></div>'}
-        <div class="card-body">
-          <div class="card-meta">${esc(p.category)}</div>
-          <h3>${esc(p.title)}</h3>
-          <p>${esc(p.description || "Découvre cet article.")}</p>
-          <div class="card-bottom">
-            <small>${esc(p.seller || p.agent || "YEXIO")}</small>
-            <b>${esc(p.price || "Voir la fiche")}</b>
+      <article class="card product-card">
+        <a class="product-card-link" href="produit.html?id=${encodeURIComponent(p.id)}">
+          ${p.image
+            ? `<img src="${esc(p.image)}" alt="${esc(p.title)}">`
+            : '<div class="card-art"><span>Y</span></div>'}
+          <div class="card-body">
+            <div class="card-meta">${esc(p.category)}</div>
+            <h3>${esc(p.title)}</h3>
+            <p>${esc(p.description || "Découvre cet article.")}</p>
+            <div class="card-bottom">
+              <small>${esc(p.seller || p.agent || "YEXIO")}</small>
+              <b>${esc(p.price || "Voir la fiche")}</b>
+            </div>
           </div>
-        </div>
-      </a>`;
+        </a>
+        <button type="button" class="favorite-toggle" data-favorite-id="${Number(p.id)}"
+          aria-label="${isFavorite ? "Retirer des favoris" : "Ajouter aux favoris"}"
+          aria-pressed="${isFavorite ? "true" : "false"}">${isFavorite ? "♥" : "♡"}</button>
+      </article>`;
   }
 
   async function products() {
     return api("/api/products");
+  }
+
+  async function favorites() {
+    const target = document.getElementById("page-list");
+    if (!target) return;
+    try {
+      const [ids, all] = await Promise.all([loadFavoriteIds(), products()]);
+      const selected = all.filter(p => ids.includes(Number(p.id)));
+      target.innerHTML = selected.map(card).join("") ||
+        '<p class="empty">Tu n’as pas encore ajouté de favoris.</p>';
+    } catch (error) { target.textContent = error.message; }
+  }
+
+  async function sellers() {
+    const target = document.getElementById("seller-list");
+    if (!target) return;
+    try {
+      const list = await api("/api/sellers");
+      target.innerHTML = list.map(seller => {
+        const count = seller.product_count || 0;
+        return `<article class="panel seller-card">
+          ${seller.image ? `<img src="${esc(seller.image)}" alt="${esc(seller.name)}">` : ""}
+          <div><h2>${esc(seller.name)} ${seller.featured ? "★" : ""}</h2>
+          <p>${esc(seller.description || "")}</p>
+          <a class="btn" href="catalogue.html?vendeur=${encodeURIComponent(seller.name)}">Voir ses articles</a></div>
+        </article>`;
+      }).join("") || '<p class="empty">Aucun vendeur présenté pour le moment.</p>';
+    } catch (error) { target.textContent = error.message; }
   }
 
   function setupTheme() {
@@ -356,7 +397,7 @@ const Yexio = (() => {
 
   async function home() {
     try {
-      const [items] = await Promise.all([products(),getAgents()]);
+      const [items] = await Promise.all([products(),getAgents(),loadFavoriteIds()]);
 
       const popular = document.getElementById("popular-list");
       const newest = document.getElementById("new-list");
@@ -432,7 +473,7 @@ const Yexio = (() => {
         return;
       }
 
-      const all = await products();
+      const [all] = await Promise.all([products(),loadFavoriteIds()]);
       const items = type === "new" ? [...all].reverse() : all;
 
       target.innerHTML = items.map(card).join("") ||
@@ -452,7 +493,8 @@ const Yexio = (() => {
     try {
       const [all, catsData] = await Promise.all([
         products(),
-        api("/api/categories")
+        api("/api/categories"),
+        loadFavoriteIds()
       ]);
 
       // Accepte les deux formats : tableau de textes ou objet avec categories.
@@ -1489,5 +1531,26 @@ const Yexio = (() => {
 
   setupTheme();
 
-  return {home,list,catalog,product,admin,converter};
+  document.addEventListener("click", async event => {
+    const button = event.target.closest("[data-favorite-id]");
+    if (!button) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const id = Number(button.dataset.favoriteId);
+    button.disabled = true;
+    try {
+      const active = button.getAttribute("aria-pressed") === "true";
+      await api("/api/favorites/" + id, { method: active ? "DELETE" : "POST" });
+      if (active) favoriteIdsCache = favoriteIdsCache.filter(value => Number(value) !== id);
+      else if (!favoriteIdsCache.includes(id)) favoriteIdsCache.push(id);
+      button.textContent = active ? "♡" : "♥";
+      button.setAttribute("aria-pressed", active ? "false" : "true");
+      button.setAttribute("aria-label", active ? "Ajouter aux favoris" : "Retirer des favoris");
+      if (location.pathname.endsWith("favoris.html")) await favorites();
+    } catch (error) {
+      alert(error.message || "Connecte-toi pour gérer tes favoris.");
+    } finally { button.disabled = false; }
+  });
+
+  return {home,list,catalog,product,admin,converter,favorites,sellers};
 })();
