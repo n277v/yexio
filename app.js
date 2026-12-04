@@ -981,6 +981,7 @@ const Yexio = (() => {
 
       await Promise.all([
         loadAgents(),
+        loadSellers(),
         loadProducts(),
         loadReviews(),
         loadOutfits(),
@@ -1015,6 +1016,45 @@ const Yexio = (() => {
           } catch (e) {
             say(e.message);
           }
+        };
+      });
+    }
+
+    async function loadSellers() {
+      const target = document.getElementById("admin-sellers");
+      if (!target) return;
+      const all = await api("/api/sellers");
+      target.innerHTML = all.map(item => `
+        <li>
+          <b>${esc(item.name)}</b> ${item.featured ? "★ Mis en avant" : ""}
+          <small>Ordre : ${Number(item.position) || 0}</small>
+          <button type="button" data-seller-edit="${item.id}">Modifier</button>
+          <button type="button" data-seller-delete="${item.id}">Supprimer</button>
+        </li>`).join("") || "Aucun vendeur enregistré.";
+      target.querySelectorAll("[data-seller-edit]").forEach(button => {
+        button.onclick = () => {
+          const item = all.find(x => String(x.id) === button.dataset.sellerEdit);
+          const form = document.getElementById("seller-form");
+          if (!item || !form) return;
+          form.elements.id.value = item.id;
+          form.elements.name.value = item.name || "";
+          form.elements.image.value = item.image || "";
+          form.elements.description.value = item.description || "";
+          form.elements.position.value = item.position || 0;
+          form.elements.featured.checked = Number(item.featured) === 1 || item.featured === true;
+          document.getElementById("seller-submit").textContent = "Enregistrer les modifications";
+          document.getElementById("seller-cancel").hidden = false;
+          form.scrollIntoView({behavior:"smooth",block:"center"});
+        };
+      });
+      target.querySelectorAll("[data-seller-delete]").forEach(button => {
+        button.onclick = async () => {
+          if (!confirm("Supprimer ce vendeur ? Les articles restent dans le catalogue.")) return;
+          try {
+            await api("/api/admin/sellers/" + button.dataset.sellerDelete, {method:"DELETE"});
+            await loadSellers();
+            say("Vendeur supprimé.");
+          } catch (error) { say(error.message); }
         };
       });
     }
@@ -1498,6 +1538,37 @@ const Yexio = (() => {
       } catch (e) {
         say(e.message);
       }
+    });
+
+    const sellerForm = document.getElementById("seller-form");
+    sellerForm?.addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const id = form.elements.id.value;
+      const payload = {
+        name: form.elements.name.value.trim(),
+        image: form.elements.image.value.trim(),
+        description: form.elements.description.value.trim(),
+        position: Number(form.elements.position.value) || 0,
+        featured: form.elements.featured.checked
+      };
+      try {
+        await api(id ? "/api/admin/sellers/" + encodeURIComponent(id) : "/api/admin/sellers", {
+          method: id ? "PUT" : "POST", body: JSON.stringify(payload)
+        });
+        form.reset();
+        form.elements.id.value = "";
+        document.getElementById("seller-submit").textContent = "Ajouter le vendeur";
+        document.getElementById("seller-cancel").hidden = true;
+        await loadSellers();
+        say(id ? "Vendeur modifié." : "Vendeur ajouté.");
+      } catch (error) { say(error.message); }
+    });
+    document.getElementById("seller-cancel")?.addEventListener("click", () => {
+      sellerForm?.reset();
+      if (sellerForm?.elements.id) sellerForm.elements.id.value = "";
+      document.getElementById("seller-submit").textContent = "Ajouter le vendeur";
+      document.getElementById("seller-cancel").hidden = true;
     });
 
     document.getElementById("logout")?.addEventListener("click",async () => {
