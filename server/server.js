@@ -98,6 +98,24 @@ CREATE TABLE IF NOT EXISTS faqs (
  position INTEGER NOT NULL DEFAULT 0,
  created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS sellers (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ name TEXT NOT NULL,
+ image TEXT DEFAULT '',
+ description TEXT DEFAULT '',
+ position INTEGER NOT NULL DEFAULT 0,
+ featured INTEGER NOT NULL DEFAULT 0,
+ created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS favorites (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ user_id INTEGER NOT NULL,
+ product_id INTEGER NOT NULL,
+ created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(user_id, product_id)
+);
 `);
 
 function ensureColumn(table, column, definition) {
@@ -871,6 +889,148 @@ app.delete("/api/products/:id", adminOnly, async (req, res) => {
   res.json({ success: true });
 });
 
+// VENDEURS : fiches publiques et gestion administrateur.
+app.get("/api/sellers", async (_req, res) => {
+  try {
+    if (supabase) {
+      const { data, error } = await supabase.from("sellers").select("*")
+        .order("featured", { ascending: false }).order("position", { ascending: true });
+      if (error) throw error;
+      return res.json(data || []);
+    }
+    return res.json(db.prepare("SELECT * FROM sellers ORDER BY featured DESC, position ASC, id ASC").all());
+  } catch (error) {
+    console.error("Chargement vendeurs :", error);
+    return res.status(500).json({ error: "Impossible de charger les vendeurs." });
+  }
+});
+
+app.post("/api/admin/sellers", adminOnly, async (req, res) => {
+  const name = clean(req.body.name, 100);
+  const image = clean(req.body.image, 1000);
+  const description = clean(req.body.description, 2000);
+  const position = Math.max(0, Number(req.body.position) || 0);
+  const featured = req.body.featured === true || req.body.featured === 1;
+  if (!name) return res.status(400).json({ error: "Le nom du vendeur est obligatoire." });
+  try {
+    if (supabase) {
+      const { data, error } = await supabase.from("sellers")
+        .insert({ name, image, description, position, featured: featured ? 1 : 0 })
+        .select("id").single();
+      if (error) throw error;
+      return res.json({ success: true, id: data.id });
+    }
+    const info = db.prepare("INSERT INTO sellers(name,image,description,position,featured) VALUES(?,?,?,?,?)")
+      .run(name,image,description,position,featured ? 1 : 0);
+    return res.json({ success: true, id: Number(info.lastInsertRowid) });
+  } catch (error) {
+    console.error("Ajout vendeur :", error);
+    return res.status(500).json({ error: "Impossible d'ajouter ce vendeur." });
+  }
+});
+
+app.put("/api/admin/sellers/:id", adminOnly, async (req, res) => {
+  const id = Number(req.params.id);
+  const name = clean(req.body.name, 100);
+  if (!Number.isInteger(id) || id <= 0 || !name) return res.status(400).json({ error: "Informations du vendeur invalides." });
+  const values = {
+    name, image: clean(req.body.image, 1000),
+    description: clean(req.body.description, 2000),
+    position: Math.max(0, Number(req.body.position) || 0),
+    featured: req.body.featured === true || req.body.featured === 1 ? 1 : 0
+  };
+  try {
+    if (supabase) {
+      const { data, error } = await supabase.from("sellers").update(values).eq("id", id).select("id").maybeSingle();
+      if (error) throw error;
+      if (!data) return res.status(404).json({ error: "Vendeur introuvable." });
+    } else {
+      const info = db.prepare("UPDATE sellers SET name=?,image=?,description=?,position=?,featured=? WHERE id=?")
+        .run(values.name,values.image,values.description,values.position,values.featured,id);
+      if (!info.changes) return res.status(404).json({ error: "Vendeur introuvable." });
+    }
+    return res.json({ success: true });
+  } catch (error) {
+    console.error("Modification vendeur :", error);
+    return res.status(500).json({ error: "Impossible de modifier ce vendeur." });
+  }
+});
+
+app.delete("/api/admin/sellers/:id", adminOnly, async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    if (supabase) {
+      const { data, error } = await supabase.from("sellers").delete().eq("id", id).select("id").maybeSingle();
+      if (error) throw error;
+      if (!data) return res.status(404).json({ error: "Vendeur introuvable." });
+    } else {
+      const info = db.prepare("DELETE FROM sellers WHERE id=?").run(id);
+      if (!info.changes) return res.status(404).json({ error: "Vendeur introuvable." });
+    }
+    return res.json({ success: true });
+  } catch (error) {
+    console.error("Suppression vendeur :", error);
+    return res.status(500).json({ error: "Impossible de supprimer ce vendeur." });
+  }
+});
+
+// FAVORIS : chaque compte retrouve sa liste après reconnexion.
+app.get("/api/favorites", userOnly, async (req, res) => {
+  try {
+    if (supabase) {
+      const { data, error } = await supabase.from("favorites").select("product_id")
+        .eq("user_id", req.user.id);
+      if (error) throw error;
+      return res.json((data || []).map(row => Number(row.product_id)));
+    }
+    return res.json(db.prepare("SELECT product_id FROM favorites WHERE user_id=? ORDER BY created_at DESC")
+      .all(req.user.id).map(row => Number(row.product_id)));
+  } catch (error) {
+    console.error("Lecture favoris :", error);
+    return res.status(500).json({ error: "Impossible de charger les favoris." });
+  }
+});
+
+app.post("/api/favorites/:productId", userOnly, async (req, res) => {
+  const productId = Number(req.params.productId);
+  if (!Number.isInteger(productId) || productId <= 0) return res.status(400).json({ error: "Article invalide." });
+  try {
+    if (supabase) {
+      const { data: product, error: productError } = await supabase.from("products").select("id")
+        .eq("id", productId).maybeSingle();
+      if (productError) throw productError;
+      if (!product) return res.status(404).json({ error: "Article introuvable." });
+      const { error } = await supabase.from("favorites")
+        .upsert({ user_id: req.user.id, product_id: productId }, { onConflict: "user_id,product_id", ignoreDuplicates: true });
+      if (error) throw error;
+    } else {
+      if (!db.prepare("SELECT id FROM products WHERE id=?").get(productId)) return res.status(404).json({ error: "Article introuvable." });
+      db.prepare("INSERT OR IGNORE INTO favorites(user_id,product_id) VALUES(?,?)").run(req.user.id,productId);
+    }
+    return res.json({ success: true });
+  } catch (error) {
+    console.error("Ajout favori :", error);
+    return res.status(500).json({ error: "Impossible d'ajouter cet article aux favoris." });
+  }
+});
+
+app.delete("/api/favorites/:productId", userOnly, async (req, res) => {
+  const productId = Number(req.params.productId);
+  try {
+    if (supabase) {
+      const { error } = await supabase.from("favorites").delete()
+        .eq("user_id", req.user.id).eq("product_id", productId);
+      if (error) throw error;
+    } else {
+      db.prepare("DELETE FROM favorites WHERE user_id=? AND product_id=?").run(req.user.id,productId);
+    }
+    return res.json({ success: true });
+  } catch (error) {
+    console.error("Suppression favori :", error);
+    return res.status(500).json({ error: "Impossible de retirer cet article des favoris." });
+  }
+});
+
 // OUTFITS : une photo par Outfit, sans titre ni description.
 function getOutfits(_req, res) {
   try {
@@ -1298,10 +1458,3 @@ app.use(express.static(root, { index: false }));
 
 app.get("*", (_req, res) => {
   res.sendFile(path.join(root, "index.html"));
-});
-
-const port = process.env.PORT || 3000;
-
-app.listen(port, () => {
-  console.log("YEXIO démarré sur le port " + port);
-});
