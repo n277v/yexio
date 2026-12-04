@@ -40,6 +40,7 @@
       <p class="admin-sidebar-title">GESTION DU SITE</p>
       <a href="#section-catalogue">Catalogue</a>
       <a href="#section-agents">Agents</a>
+      <a href="#section-vendeurs">Vendeurs</a>
       <a href="#section-outfits">Outfits</a>
       <a href="#section-avis">Avis</a>
       <a href="#section-faq">FAQ</a>
@@ -174,6 +175,21 @@
 
         <ul id="agent-list" class="admin-list"></ul>
       </div>
+    </section>
+
+    <!-- VENDEURS -->
+    <section id="section-vendeurs" class="section admin-section">
+      <h2>Gérer les vendeurs</h2>
+      <form id="seller-form" class="panel">
+        <input type="hidden" name="id">
+        <label>Nom du vendeur<input name="name" maxlength="100" required placeholder="Nom du vendeur"></label>
+        <label>Image ou logo (lien)<input name="image" type="url" placeholder="https://..."></label>
+        <label>Description<textarea name="description" rows="3" maxlength="2000" placeholder="Présentation du vendeur"></textarea></label>
+        <label>Ordre d'affichage<input name="position" type="number" min="0" value="0"></label>
+        <label><input name="featured" type="checkbox"> Mettre ce vendeur en avant</label>
+        <div class="form-actions"><button class="btn" type="submit" id="seller-submit">Ajouter le vendeur</button><button class="btn secondary" type="button" id="seller-cancel" hidden>Annuler</button></div>
+      </form>
+      <ul id="admin-sellers" class="admin-list"></ul>
     </section>
 
     <!-- OUTFITS -->
