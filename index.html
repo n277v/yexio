@@ -115,7 +115,7 @@
 
   <nav>
     <a class="active" href="index.html">Accueil</a>
-    <a href="catalogue.html">Catalogue</a>
+    <a href="catalogue.html">Catalogue</a><a href="vendeurs.html">Vendeurs</a><a href="favoris.html">Favoris</a>
     <a href="populaires.html">Populaires</a>
     <a href="nouveautes.html">Nouveautés</a>
     <a href="outfits.html">Outfits</a>
@@ -398,110 +398,3 @@
   if (savedCurrency && ["EUR", "CNY"].includes(savedCurrency)) {
     currency.value = savedCurrency;
   }
-
-  currency?.addEventListener("change", () => {
-    localStorage.setItem("yexio_currency", currency.value);
-
-    window.dispatchEvent(new CustomEvent("yexio:currencychange", {
-      detail: { currency: currency.value }
-    }));
-  });
-
-  // Fenêtre de compte
-  const modal = $("account-modal");
-
-  $("account-open")?.addEventListener("click", () => {
-    modal.classList.add("show");
-  });
-
-  $("account-close")?.addEventListener("click", () => {
-    modal.classList.remove("show");
-  });
-
-  const form = $("account-form");
-  const message = $("account-message");
-
-  form?.addEventListener("submit", async e => {
-    e.preventDefault();
-
-    try {
-      const r = await fetch("/api/user/login", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        credentials: "same-origin",
-        body: JSON.stringify({
-          username: form.elements.username.value,
-          password: form.elements.password.value
-        })
-      });
-
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || "Connexion impossible.");
-
-      message.textContent = "Connexion réussie !";
-      await refreshAccount();
-    } catch (err) {
-      message.textContent = err.message;
-    }
-  });
-
-  $("register-button")?.addEventListener("click", async () => {
-    try {
-      const r = await fetch("/api/register", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        credentials: "same-origin",
-        body: JSON.stringify({
-          username: form.elements.username.value,
-          password: form.elements.password.value
-        })
-      });
-
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || "Inscription impossible.");
-
-      message.textContent = "Compte créé avec succès !";
-      await refreshAccount();
-    } catch (err) {
-      message.textContent = err.message;
-    }
-  });
-
-  async function refreshAccount() {
-    try {
-      const r = await fetch("/api/user/me", {
-        credentials: "same-origin"
-      });
-
-      if (!r.ok) return;
-
-      const u = await r.json();
-
-      message.textContent = "Connecté en tant que " + u.username;
-      form.elements.username.hidden = true;
-      form.elements.password.hidden = true;
-      form.querySelector('[type="submit"]').hidden = true;
-      $("register-button").hidden = true;
-      $("account-logout").hidden = false;
-    } catch {}
-  }
-
-  $("account-logout")?.addEventListener("click", async () => {
-    try {
-      await fetch("/api/user/logout", {
-        method: "POST",
-        credentials: "same-origin"
-      });
-
-      location.reload();
-    } catch {
-      message.textContent = "Impossible de se déconnecter.";
-    }
-  });
-
-  refreshAccount();
-})();
-</script>
-
-</body>
-</html>
