@@ -20,8 +20,20 @@ function startDiscordBot() {
   const staffRoleId = process.env.TICKET_STAFF_ROLE_ID;
   const verificationChannelId = process.env.VERIFICATION_CHANNEL_ID || "1578480098145738793";
   const verifiedRoleId = process.env.VERIFIED_ROLE_ID || "1578735079939768330";
-  const welcomeText = process.env.WELCOME_MESSAGE ||
-    "Bienvenue {user} sur **{server}** ! 👋 Nous sommes ravis de t'accueillir.";
+  const welcomeText = [
+    "👋 **Hi {user}, and welcome to YEXIO!**",
+    "",
+    "We're happy to have you here! 🧡",
+    "",
+    "📜 **Read the rules:** <#1576270486092914858>",
+    "🔎 **Find an article:** <#1576995118702002217>",
+    "💬 **W2C & discussions:** <#1576994430366515251>",
+    "🌐 **Visit our website:** https://yexio.onrender.com/",
+    "",
+    "👥 **We're now a community of {count} members!**",
+    "",
+    "Enjoy your stay and have fun! 🚀"
+  ].join("\n");
 
   client.once("ready", async () => {
     console.log("Discord bot connecté :", client.user.tag);
