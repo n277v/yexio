@@ -283,11 +283,83 @@ const Yexio = (() => {
   }
 
   function addAccountAccess() {
-    if (
-      document.getElementById("account-modal") ||
-      document.getElementById("yexio-account-open") ||
-      document.getElementById("register-button")
-    ) return;
+    // La page d'accueil possède déjà sa fenêtre de compte dans index.html :
+    // il faut brancher ses boutons au lieu de quitter la fonction.
+    const existingModal = document.getElementById("account-modal");
+    if (existingModal) {
+      const openButton = document.getElementById("account-open");
+      const closeButton = document.getElementById("account-close");
+      const form = document.getElementById("account-form");
+      const message = document.getElementById("account-message");
+      const registerButton = document.getElementById("register-button");
+      const logoutButton = document.getElementById("account-logout");
+
+      openButton?.addEventListener("click", () => existingModal.classList.add("show"));
+      closeButton?.addEventListener("click", () => existingModal.classList.remove("show"));
+
+      if (form && message && registerButton) {
+        form.onsubmit = async event => {
+          event.preventDefault();
+          try {
+            await api("/api/user/login", {
+              method: "POST",
+              body: JSON.stringify({
+                username: form.elements.username.value,
+                password: form.elements.password.value
+              })
+            });
+            message.textContent = "Connexion réussie !";
+            await refreshExistingAccount();
+          } catch (error) {
+            message.textContent = error.message;
+          }
+        };
+
+        registerButton.onclick = async () => {
+          try {
+            await api("/api/register", {
+              method: "POST",
+              body: JSON.stringify({
+                username: form.elements.username.value,
+                password: form.elements.password.value
+              })
+            });
+            message.textContent = "Compte créé avec succès !";
+            await refreshExistingAccount();
+          } catch (error) {
+            message.textContent = error.message;
+          }
+        };
+
+        logoutButton?.addEventListener("click", async () => {
+          try {
+            await api("/api/user/logout", { method: "POST" });
+            location.reload();
+          } catch (error) {
+            message.textContent = error.message;
+          }
+        });
+
+        async function refreshExistingAccount() {
+          try {
+            const user = await api("/api/user/me");
+            message.textContent = "Connecté en tant que " + user.username;
+            form.elements.username.hidden = true;
+            form.elements.password.hidden = true;
+            form.querySelector('[type="submit"]').hidden = true;
+            registerButton.hidden = true;
+            if (logoutButton) logoutButton.hidden = false;
+          } catch {
+            // Le visiteur n'est pas connecté.
+          }
+        }
+
+        refreshExistingAccount();
+      }
+      return;
+    }
+
+    if (document.getElementById("yexio-account-open")) return;
 
     const header = document.querySelector("header");
     if (!header) return;
