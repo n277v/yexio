@@ -81,30 +81,45 @@ function startDiscordBot() {
         return;
       }
       const recent = await channel.messages.fetch({ limit: 30 });
-      const alreadyPosted = recent.some(message =>
+      const existingPanel = recent.find(message =>
         message.author.id === client.user.id &&
         message.embeds.some(embed => embed.footer?.text === "YEXIO_TICKET_PANEL")
       );
-      if (alreadyPosted) return;
 
       const menu = new StringSelectMenuBuilder()
         .setCustomId("yexio_ticket_open")
-        .setPlaceholder("Choisis le motif de ton ticket")
+        .setPlaceholder("Choose a category / Choisis une catégorie")
         .addOptions(
-          { label: "Support", description: "Poser une question ou demander de l'aide", value: "support", emoji: "🛠️" },
-          { label: "Collaboration", description: "Proposer un partenariat", value: "collaboration", emoji: "🤝" },
-          { label: "Signaler un problème", description: "Signaler un bug ou un problème", value: "problem", emoji: "🚨" }
+          { label: "General Support / Aide générale", description: "Questions and help / Questions et assistance", value: "support", emoji: "🎧" },
+          { label: "Partnership / Partenariat", description: "Business and collaboration / Propositions de partenariat", value: "collaboration", emoji: "🤝" },
+          { label: "Shipping Issue / Problème de livraison", description: "Delivery or parcel issue / Problème de livraison ou de colis", value: "shipping", emoji: "🚚" },
+          { label: "Website Bug / Bug du site", description: "Report a website bug / Signaler un bug du site", value: "website_bug", emoji: "🐛" },
+          { label: "Report a User / Signaler un membre", description: "Report a member / Signaler un membre", value: "report", emoji: "🚨" },
+          { label: "Giveaway / Concours", description: "Questions about giveaways / Questions sur les concours", value: "giveaway", emoji: "🎁" },
+          { label: "Other / Autre demande", description: "Anything else / Toute autre demande", value: "other", emoji: "❓" }
         );
       const embed = new EmbedBuilder()
-        .setColor(0xF59E0B)
-        .setTitle(process.env.TICKET_PANEL_TITLE || "🎫 Centre de tickets")
-        .setDescription(process.env.TICKET_PANEL_MESSAGE || "Choisis une catégorie dans le menu ci-dessous pour ouvrir un ticket privé.")
+        .setColor(0x3B82F6)
+        .setTitle("🎫 YEXIO | Ticket Support")
+        .setDescription(
+          "**Need help? Open a ticket!**\n" +
+          "**Besoin d'aide ? Ouvre un ticket !**\n\n" +
+          "Select the category that matches your request. A private channel will be created for you.\n" +
+          "Choisis la catégorie correspondant à ta demande. Un salon privé sera créé pour toi.\n\n" +
+          "🧡 Our team will get back to you as soon as possible.\n" +
+          "🧡 Notre équipe te répondra dès que possible."
+        )
         .setFooter({ text: "YEXIO_TICKET_PANEL" });
-      await channel.send({
+      const panelPayload = {
         embeds: [embed],
         components: [new ActionRowBuilder().addComponents(menu)]
-      });
-      console.log("Discord tickets : menu publié.");
+      };
+      if (existingPanel) {
+        await existingPanel.edit(panelPayload);
+        console.log("Discord tickets : panneau mis à jour.");
+      } else {
+        await channel.send(panelPayload);
+      }
     } catch (error) {
       console.error("Discord tickets : impossible de publier le menu :", error.message);
     }
