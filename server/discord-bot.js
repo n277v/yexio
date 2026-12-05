@@ -18,11 +18,49 @@ function startDiscordBot() {
   const panelChannelId = process.env.TICKET_PANEL_CHANNEL_ID || "1578486562771959841";
   const ticketCategoryId = process.env.TICKET_CATEGORY_ID;
   const staffRoleId = process.env.TICKET_STAFF_ROLE_ID;
+  const verificationChannelId = process.env.VERIFICATION_CHANNEL_ID;
+  const verifiedRoleId = process.env.VERIFIED_ROLE_ID;
   const welcomeText = process.env.WELCOME_MESSAGE ||
     "Bienvenue {user} sur **{server}** ! 👋 Nous sommes ravis de t'accueillir.";
 
   client.once("ready", async () => {
     console.log("Discord bot connecté :", client.user.tag);
+    if (verificationChannelId && verifiedRoleId) {
+      try {
+        const verificationChannel = await client.channels.fetch(verificationChannelId);
+        if (!verificationChannel || !verificationChannel.isTextBased() || !verificationChannel.guild) {
+          console.error("Discord vérification : salon introuvable ou invalide.");
+        } else {
+          const recentVerificationMessages = await verificationChannel.messages.fetch({ limit: 30 });
+          const verificationPanelExists = recentVerificationMessages.some(message =>
+            message.author.id === client.user.id &&
+            message.embeds.some(embed => embed.footer?.text === "YEXIO_VERIFICATION_PANEL")
+          );
+          if (!verificationPanelExists) {
+            const verifyButton = new ButtonBuilder()
+              .setCustomId("yexio_verify_member")
+              .setLabel("YES")
+              .setEmoji("✅")
+              .setStyle(ButtonStyle.Success);
+            const verificationEmbed = new EmbedBuilder()
+              .setColor(0x22C55E)
+              .setTitle("Vérification")
+              .setDescription("Bienvenue ! Clique sur le bouton **YES** ci-dessous pour confirmer et accéder au serveur.")
+              .setFooter({ text: "YEXIO_VERIFICATION_PANEL" });
+            await verificationChannel.send({
+              embeds: [verificationEmbed],
+              components: [new ActionRowBuilder().addComponents(verifyButton)]
+            });
+            console.log("Discord vérification : panneau publié.");
+          }
+        }
+      } catch (error) {
+        console.error("Discord vérification : impossible de publier le panneau :", error.message);
+      }
+    } else {
+      console.log("Discord vérification : configure VERIFICATION_CHANNEL_ID et VERIFIED_ROLE_ID dans Render.");
+    }
+
     if (!panelChannelId) return;
     try {
       const channel = await client.channels.fetch(panelChannelId);
@@ -76,6 +114,29 @@ function startDiscordBot() {
   });
 
   client.on("interactionCreate", async interaction => {
+    if (interaction.isButton() && interaction.customId === "yexio_verify_member") {
+      if (!verifiedRoleId) {
+        return interaction.reply({ content: "La vérification n'est pas encore configurée. Contacte le staff.", ephemeral: true });
+      }
+      try {
+        const member = await interaction.guild.members.fetch(interaction.user.id);
+        if (member.roles.cache.has(verifiedRoleId)) {
+          return interaction.reply({ content: "Tu es déjà vérifié ! ✅", ephemeral: true });
+        }
+        await member.roles.add(verifiedRoleId, "Vérification via le bouton YES");
+        await interaction.reply({ content: "Vérification réussie ! Tu as maintenant accès au serveur. ✅", ephemeral: true });
+      } catch (error) {
+        console.error("Discord vérification : attribution du rôle impossible :", error);
+        const message = "Impossible de te donner le rôle. Vérifie que le rôle du bot est placé au-dessus de Verified et qu'il possède la permission Gérer les rôles.";
+        if (interaction.replied || interaction.deferred) {
+          await interaction.followUp({ content: message, ephemeral: true }).catch(() => {});
+        } else {
+          await interaction.reply({ content: message, ephemeral: true }).catch(() => {});
+        }
+      }
+      return;
+    }
+
     if (interaction.isStringSelectMenu() && interaction.customId === "yexio_ticket_open") {
       await interaction.deferReply({ ephemeral: true });
       const guild = interaction.guild;
