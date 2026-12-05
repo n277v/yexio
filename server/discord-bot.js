@@ -175,7 +175,7 @@ function startDiscordBot() {
       );
       if (existing) return interaction.editReply("Tu as déjà un ticket ouvert : " + existing.toString());
 
-      const labels = { support: "support", collaboration: "collaboration", problem: "probleme" };
+      const labels = { support: "support", collaboration: "partnership", shipping: "shipping", website_bug: "website-bug", report: "report", giveaway: "giveaway", other: "other" };
       const selected = interaction.values[0];
       const safeUsername = interaction.user.username.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 12);
       const channelName = "ticket-" + (labels[selected] || "demande") + "-" + (safeUsername || "membre");
