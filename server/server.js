@@ -1511,3 +1511,10 @@ const PORT = Number(process.env.PORT) || 3000;
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`YEXIO démarré sur le port ${PORT}`);
 });
+
+// Bot Discord : accueil des membres et système de tickets.
+try {
+  require("./discord-bot").startDiscordBot();
+} catch (error) {
+  console.error("Discord bot : démarrage impossible :", error);
+}
