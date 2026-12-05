@@ -15,7 +15,7 @@ function startDiscordBot() {
     partials: [Partials.GuildMember]
   });
   const welcomeChannelId = process.env.WELCOME_CHANNEL_ID;
-  const panelChannelId = process.env.TICKET_PANEL_CHANNEL_ID;
+  const panelChannelId = process.env.TICKET_PANEL_CHANNEL_ID || "1578486562771959841";
   const ticketCategoryId = process.env.TICKET_CATEGORY_ID;
   const staffRoleId = process.env.TICKET_STAFF_ROLE_ID;
   const welcomeText = process.env.WELCOME_MESSAGE ||
