@@ -125,6 +125,10 @@ function startDiscordBot() {
         await ticket.send({
           content: (staffRoleId ? "<@&" + staffRoleId + "> " : "") +
             "Bonjour <@" + interaction.user.id + "> ! Décris ta demande ici, le staff va te répondre.",
+          allowedMentions: {
+            users: [interaction.user.id],
+            roles: staffRoleId ? [staffRoleId] : []
+          },
           components: [new ActionRowBuilder().addComponents(closeButton)]
         });
         await interaction.editReply("Ton ticket a été créé : " + ticket.toString());
