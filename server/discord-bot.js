@@ -1,0 +1,160 @@
+const {
+  Client, GatewayIntentBits, Partials, ChannelType, PermissionFlagsBits,
+  ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder
+} = require("discord.js");
+
+function startDiscordBot() {
+  const token = process.env.DISCORD_BOT_TOKEN;
+  if (!token) {
+    console.log("Discord bot : DISCORD_BOT_TOKEN absent, démarrage ignoré.");
+    return;
+  }
+
+  const client = new Client({
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
+    partials: [Partials.GuildMember]
+  });
+  const welcomeChannelId = process.env.WELCOME_CHANNEL_ID;
+  const panelChannelId = process.env.TICKET_PANEL_CHANNEL_ID;
+  const ticketCategoryId = process.env.TICKET_CATEGORY_ID;
+  const staffRoleId = process.env.TICKET_STAFF_ROLE_ID;
+  const welcomeText = process.env.WELCOME_MESSAGE ||
+    "Bienvenue {user} sur **{server}** ! 👋 Nous sommes ravis de t'accueillir.";
+
+  client.once("ready", async () => {
+    console.log("Discord bot connecté :", client.user.tag);
+    if (!panelChannelId) return;
+    try {
+      const channel = await client.channels.fetch(panelChannelId);
+      if (!channel || !channel.isTextBased() || !channel.guild) {
+        console.error("Discord tickets : salon du menu introuvable ou invalide.");
+        return;
+      }
+      const recent = await channel.messages.fetch({ limit: 30 });
+      const alreadyPosted = recent.some(message =>
+        message.author.id === client.user.id &&
+        message.embeds.some(embed => embed.footer?.text === "YEXIO_TICKET_PANEL")
+      );
+      if (alreadyPosted) return;
+
+      const menu = new StringSelectMenuBuilder()
+        .setCustomId("yexio_ticket_open")
+        .setPlaceholder("Choisis le motif de ton ticket")
+        .addOptions(
+          { label: "Support", description: "Poser une question ou demander de l'aide", value: "support", emoji: "🛠️" },
+          { label: "Collaboration", description: "Proposer un partenariat", value: "collaboration", emoji: "🤝" },
+          { label: "Signaler un problème", description: "Signaler un bug ou un problème", value: "problem", emoji: "🚨" }
+        );
+      const embed = new EmbedBuilder()
+        .setColor(0xF59E0B)
+        .setTitle(process.env.TICKET_PANEL_TITLE || "🎫 Centre de tickets")
+        .setDescription(process.env.TICKET_PANEL_MESSAGE || "Choisis une catégorie dans le menu ci-dessous pour ouvrir un ticket privé.")
+        .setFooter({ text: "YEXIO_TICKET_PANEL" });
+      await channel.send({
+        embeds: [embed],
+        components: [new ActionRowBuilder().addComponents(menu)]
+      });
+      console.log("Discord tickets : menu publié.");
+    } catch (error) {
+      console.error("Discord tickets : impossible de publier le menu :", error.message);
+    }
+  });
+
+  client.on("guildMemberAdd", async member => {
+    if (!welcomeChannelId) return;
+    try {
+      const channel = await member.guild.channels.fetch(welcomeChannelId);
+      if (!channel || !channel.isTextBased()) return;
+      const message = welcomeText
+        .replaceAll("{user}", "<@" + member.id + ">")
+        .replaceAll("{server}", member.guild.name)
+        .replaceAll("{count}", String(member.guild.memberCount));
+      await channel.send({ content: message });
+    } catch (error) {
+      console.error("Discord accueil : impossible d'envoyer le message :", error.message);
+    }
+  });
+
+  client.on("interactionCreate", async interaction => {
+    if (interaction.isStringSelectMenu() && interaction.customId === "yexio_ticket_open") {
+      await interaction.deferReply({ ephemeral: true });
+      const guild = interaction.guild;
+      if (!guild) return interaction.editReply("Cette commande fonctionne uniquement sur le serveur.");
+
+      const existing = guild.channels.cache.find(channel =>
+        channel.type === ChannelType.GuildText &&
+        channel.topic === "yexio-ticket:" + interaction.user.id
+      );
+      if (existing) return interaction.editReply("Tu as déjà un ticket ouvert : " + existing.toString());
+
+      const labels = { support: "support", collaboration: "collaboration", problem: "probleme" };
+      const selected = interaction.values[0];
+      const safeUsername = interaction.user.username.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 12);
+      const channelName = "ticket-" + (labels[selected] || "demande") + "-" + (safeUsername || "membre");
+
+      try {
+        const permissionOverwrites = [
+          { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+          { id: interaction.user.id, allow: [
+            PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles
+          ] },
+          { id: client.user.id, allow: [
+            PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels
+          ] }
+        ];
+        if (staffRoleId) permissionOverwrites.push({
+          id: staffRoleId,
+          allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory]
+        });
+
+        const ticket = await guild.channels.create({
+          name: channelName,
+          type: ChannelType.GuildText,
+          topic: "yexio-ticket:" + interaction.user.id,
+          parent: ticketCategoryId || undefined,
+          permissionOverwrites,
+          reason: "Ouverture d'un ticket par " + interaction.user.tag
+        });
+        const closeButton = new ButtonBuilder()
+          .setCustomId("yexio_ticket_close")
+          .setLabel("Fermer le ticket")
+          .setEmoji("🔒")
+          .setStyle(ButtonStyle.Danger);
+        await ticket.send({
+          content: (staffRoleId ? "<@&" + staffRoleId + "> " : "") +
+            "Bonjour <@" + interaction.user.id + "> ! Décris ta demande ici, le staff va te répondre.",
+          components: [new ActionRowBuilder().addComponents(closeButton)]
+        });
+        await interaction.editReply("Ton ticket a été créé : " + ticket.toString());
+      } catch (error) {
+        console.error("Discord tickets : création impossible :", error);
+        await interaction.editReply("Impossible de créer le ticket. Vérifie les permissions du bot et les identifiants des salons/rôles.");
+      }
+      return;
+    }
+
+    if (interaction.isButton() && interaction.customId === "yexio_ticket_close") {
+      const channel = interaction.channel;
+      if (!channel || !channel.topic || !channel.topic.startsWith("yexio-ticket:")) {
+        return interaction.reply({ content: "Ce salon n'est pas un ticket.", ephemeral: true });
+      }
+      const openerId = channel.topic.slice("yexio-ticket:".length);
+      const isOpener = interaction.user.id === openerId;
+      const isStaff = staffRoleId && interaction.member && interaction.member.roles &&
+        interaction.member.roles.cache && interaction.member.roles.cache.has(staffRoleId);
+      if (!isOpener && !isStaff && !interaction.memberPermissions.has(PermissionFlagsBits.ManageChannels)) {
+        return interaction.reply({ content: "Seul l'auteur du ticket ou le staff peut le fermer.", ephemeral: true });
+      }
+      await interaction.reply("🔒 Ticket fermé. Suppression du salon dans quelques secondes.");
+      setTimeout(() => channel.delete("Ticket fermé").catch(() => {}), 4000);
+    }
+  });
+
+  client.login(token).catch(error => {
+    console.error("Discord bot : connexion impossible :", error.message);
+  });
+}
+
+module.exports = { startDiscordBot };
