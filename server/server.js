@@ -1505,3 +1505,4 @@ app.use(express.static(root, { index: false }));
 
 app.get("*", (_req, res) => {
   res.sendFile(path.join(root, "index.html"));
+});
