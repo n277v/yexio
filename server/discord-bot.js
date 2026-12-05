@@ -18,8 +18,8 @@ function startDiscordBot() {
   const panelChannelId = process.env.TICKET_PANEL_CHANNEL_ID || "1578486562771959841";
   const ticketCategoryId = process.env.TICKET_CATEGORY_ID;
   const staffRoleId = process.env.TICKET_STAFF_ROLE_ID;
-  const verificationChannelId = process.env.VERIFICATION_CHANNEL_ID;
-  const verifiedRoleId = process.env.VERIFIED_ROLE_ID;
+  const verificationChannelId = process.env.VERIFICATION_CHANNEL_ID || "1578480098145738793";
+  const verifiedRoleId = process.env.VERIFIED_ROLE_ID || "1578735079939768330";
   const welcomeText = process.env.WELCOME_MESSAGE ||
     "Bienvenue {user} sur **{server}** ! 👋 Nous sommes ravis de t'accueillir.";
 
