@@ -88,26 +88,23 @@ function startDiscordBot() {
 
       const menu = new StringSelectMenuBuilder()
         .setCustomId("yexio_ticket_open")
-        .setPlaceholder("Choose a category / Choisis une catégorie")
+        .setPlaceholder("Choose a category")
         .addOptions(
-          { label: "General Support / Aide générale", description: "Questions and help / Questions et assistance", value: "support", emoji: "🎧" },
-          { label: "Partnership / Partenariat", description: "Business and collaboration / Propositions de partenariat", value: "collaboration", emoji: "🤝" },
-          { label: "Shipping Issue / Problème de livraison", description: "Delivery or parcel issue / Problème de livraison ou de colis", value: "shipping", emoji: "🚚" },
-          { label: "Website Bug / Bug du site", description: "Report a website bug / Signaler un bug du site", value: "website_bug", emoji: "🐛" },
-          { label: "Report a User / Signaler un membre", description: "Report a member / Signaler un membre", value: "report", emoji: "🚨" },
-          { label: "Giveaway / Concours", description: "Questions about giveaways / Questions sur les concours", value: "giveaway", emoji: "🎁" },
-          { label: "Other / Autre demande", description: "Anything else / Toute autre demande", value: "other", emoji: "❓" }
+          { label: "General Support", description: "Questions and general help", value: "support", emoji: "🎧" },
+          { label: "Partnership", description: "Business and collaboration proposals", value: "collaboration", emoji: "🤝" },
+          { label: "Shipping Issue", description: "Delivery or parcel problems", value: "shipping", emoji: "🚚" },
+          { label: "Website Bug", description: "Report a website bug", value: "website_bug", emoji: "🐛" },
+          { label: "Report a User", description: "Report a server member", value: "report", emoji: "🚨" },
+          { label: "Giveaway", description: "Questions about giveaways and contests", value: "giveaway", emoji: "🎁" },
+          { label: "Other", description: "Any other request", value: "other", emoji: "❓" }
         );
       const embed = new EmbedBuilder()
         .setColor(0x3B82F6)
         .setTitle("🎫 YEXIO | Ticket Support")
         .setDescription(
-          "**Need help? Open a ticket!**\n" +
-          "**Besoin d'aide ? Ouvre un ticket !**\n\n" +
-          "Select the category that matches your request. A private channel will be created for you.\n" +
-          "Choisis la catégorie correspondant à ta demande. Un salon privé sera créé pour toi.\n\n" +
-          "🧡 Our team will get back to you as soon as possible.\n" +
-          "🧡 Notre équipe te répondra dès que possible."
+          "**Need help? Open a ticket!**\\n\\n" +
+          "Select the category that best matches your request. A private channel will be created for you.\\n\\n" +
+          "🧡 Our team will get back to you as soon as possible."
         )
         .setFooter({ text: "YEXIO_TICKET_PANEL" });
       const panelPayload = {
