@@ -345,6 +345,51 @@ function findDuplicateProductUrl(productUrl, exceptId = null) {
   ) || null;
 }
 
+async function notifyDiscordNewProduct(product, id) {
+  const token = process.env.DISCORD_BOT_TOKEN;
+  const channelId = process.env.DISCORD_CHANNEL_ID || "1578481767093108737";
+  if (!token || !channelId) return;
+
+  const siteUrl = (process.env.YEXIO_PUBLIC_URL || "https://yexio.onrender.com").replace(/\/$/, "");
+  const productPage = siteUrl + "/produit.html?id=" + encodeURIComponent(id);
+  const buyUrl = /^https:\/\//i.test(product.product_url || "") ? product.product_url : productPage;
+  const spreadsheetUrl = process.env.DISCORD_SPREADSHEET_URL || siteUrl + "/catalogue.html";
+  let imageUrl = clean(product.image, 1000);
+  if (imageUrl && imageUrl.startsWith("/")) imageUrl = siteUrl + imageUrl;
+  if (!/^https:\/\//i.test(imageUrl)) imageUrl = "";
+
+  const embed = {
+    title: clean(product.title, 256) || "Nouvel article YEXIO",
+    url: productPage,
+    color: 0x8B5CF6,
+    fields: [
+      { name: "Category", value: clean(product.category, 100) || "Other", inline: true },
+      ...(product.seller ? [{ name: "Seller", value: clean(product.seller, 100), inline: true }] : [])
+    ],
+    footer: { text: "YEXIO • New product" }
+  };
+  if (imageUrl) embed.image = { url: imageUrl };
+
+  try {
+    const response = await fetch("https://discord.com/api/v10/channels/" + encodeURIComponent(channelId) + "/messages", {
+      method: "POST",
+      headers: { "Authorization": "Bot " + token, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        embeds: [embed],
+        components: [{ type: 1, components: [
+          { type: 2, style: 5, label: "🛒 Buy", url: buyUrl },
+          { type: 2, style: 5, label: "📊 View Spreadsheet", url: spreadsheetUrl }
+        ] }]
+      })
+    });
+    if (!response.ok) {
+      const details = await response.text().catch(() => "");
+      console.error("Discord publication échouée :", response.status, details.slice(0, 500));
+    }
+  } catch (error) {
+    console.error("Discord publication impossible :", error);
+  }
+}
 function productValues(body) {
   const weight = Number(body.weight_g);
   const weightValue = Number.isFinite(weight) && weight > 0
@@ -788,6 +833,7 @@ app.post("/api/products", adminOnly, async (req, res) => {
         .select("id")
         .single();
       if (error) throw error;
+      void notifyDiscordNewProduct(b, Number(data.id));
       return res.json({ success: true, id: Number(data.id) });
     }
 
@@ -806,6 +852,7 @@ app.post("/api/products", adminOnly, async (req, res) => {
         @sizes,@colors,@qc_images,@weight_g,@weight_source
       )
     `).run(b);
+    void notifyDiscordNewProduct(b, Number(info.lastInsertRowid));
     return res.json({ success: true, id: Number(info.lastInsertRowid) });
   } catch (error) {
     console.error("Erreur ajout article :", error);
