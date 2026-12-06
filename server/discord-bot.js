@@ -515,7 +515,7 @@ function startDiscordBot(db, supabase) {
       if (!supabase) {
         return interaction.reply({ content: "Statistics are temporarily unavailable. Please contact the staff.", ephemeral: true });
       }
-      await interaction.deferReply();
+      await interaction.deferReply({ ephemeral: interaction.commandName === "level" });
       const guildId = interaction.guildId;
       const userId = interaction.user.id;
       try {
@@ -544,11 +544,12 @@ function startDiscordBot(db, supabase) {
           const monthKey = parisMonthKey();
           const [{ data: messageRows, error: messageError }, { data: voiceRows, error: voiceError }] = await Promise.all([
             supabase.from("discord_monthly_message_counts").select("user_id,message_count")
-              .eq("guild_id", guildId).eq("month_key", monthKey).order("message_count", { ascending: false }).order("user_id", { ascending: true }),
+              .eq("guild_id", guildId).eq("month_key", monthKey).order("message_count", { ascending: false }).order("user_id", { ascending: true }).limit(1000),
             supabase.from("discord_monthly_voice_times").select("user_id,voice_seconds")
-              .eq("guild_id", guildId).eq("month_key", monthKey)
+              .eq("guild_id", guildId).eq("month_key", monthKey).limit(1000)
           ]);
-          if (messageError || voiceError) throw messageError || voiceError;
+          if (messageError) throw messageError;
+          if (voiceError) console.error("Discord rank : temps vocal indisponible :", voiceError.message);
           const voiceMap = new Map((voiceRows || []).map(row => [row.user_id, Number(row.voice_seconds || 0)]));
           const ranking = messageRows || [];
           const position = ranking.findIndex(row => row.user_id === userId);
