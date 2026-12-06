@@ -468,11 +468,22 @@ const Yexio = (() => {
   }
 
   async function home() {
-    try {
-      const [items] = await Promise.all([products(),getAgents(),loadFavoriteIds()]);
+    const popular = document.getElementById("popular-list");
+    const newest = document.getElementById("new-list");
 
-      const popular = document.getElementById("popular-list");
-      const newest = document.getElementById("new-list");
+    // Les articles doivent rester visibles même si les favoris ou les agents
+    // rencontrent momentanément un problème.
+    const itemsPromise = products();
+    await Promise.all([
+      getAgents().catch(error => {
+        console.warn("YEXIO : agents indisponibles sur l'accueil :", error);
+        agentsCache = [];
+      }),
+      loadFavoriteIds()
+    ]);
+
+    try {
+      const items = await itemsPromise;
 
       if (popular) {
         popular.innerHTML = items.slice(0,3).map(card).join("") ||
@@ -484,10 +495,6 @@ const Yexio = (() => {
           '<p class="empty">Aucun article pour le moment.</p>';
       }
 
-      setupAgentChoice();
-
-      addAccountAccess();
-
       const search = document.getElementById("search");
       search?.addEventListener("input", () => {
         const q = search.value.toLowerCase();
@@ -498,12 +505,15 @@ const Yexio = (() => {
           ).map(card).join("") || '<p class="empty">Aucun résultat.</p>';
         }
       });
-
-      await loadHomeOutfits();
     } catch (e) {
-      document.getElementById("popular-list")
-        ?.insertAdjacentHTML("beforeend", `<p class="empty">${esc(e.message)}</p>`);
+      if (popular) popular.innerHTML = `<p class="empty">${esc(e.message || "Impossible de charger les articles.")}</p>`;
+      if (newest) newest.innerHTML = '<p class="empty">Impossible de charger les nouveautés.</p>';
+      console.error("YEXIO : chargement des articles sur l'accueil :", e);
     }
+
+    setupAgentChoice();
+    addAccountAccess();
+    await loadHomeOutfits();
   }
 
   async function loadHomeOutfits() {
@@ -563,18 +573,21 @@ const Yexio = (() => {
     if (!target) return;
 
     try {
-      const [all, catsData] = await Promise.all([
-        products(),
-        api("/api/categories"),
-        loadFavoriteIds()
-      ]);
+      // Le catalogue produit reste prioritaire : les catégories sont facultatives.
+      const all = await products();
+      await loadFavoriteIds();
 
-      // Accepte les deux formats : tableau de textes ou objet avec categories.
-      const cats = Array.isArray(catsData)
-        ? catsData
-        : Array.isArray(catsData?.categories)
-          ? catsData.categories
-          : [];
+      let cats = CATS;
+      try {
+        const catsData = await api("/api/categories");
+        cats = Array.isArray(catsData)
+          ? catsData
+          : Array.isArray(catsData?.categories)
+            ? catsData.categories
+            : CATS;
+      } catch (categoryError) {
+        console.warn("YEXIO : catégories indisponibles, catégories locales utilisées :", categoryError);
+      }
 
       const categoryNames = cats
         .map(c => typeof c === "string" ? c : c?.name || c?.category || "")
