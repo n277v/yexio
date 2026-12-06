@@ -28,6 +28,13 @@ function startDiscordBot(db, supabase) {
     return parts.find(part => part.type === "year").value + "-" + parts.find(part => part.type === "month").value + "-" + parts.find(part => part.type === "day").value;
   };
   const parisMonthKey = (date = new Date()) => parisDayKey(date).slice(0, 7);
+
+  function formatVoiceTime(totalSeconds) {
+    const seconds = Math.max(0, Number(totalSeconds) || 0);
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    return hours > 0 ? hours + "h " + minutes + "m" : minutes + "m";
+  }
   const dailyCommandChannelId = "1579090081598406750";
   const levelRoles = {
     5: "1578697159178457088",
@@ -116,13 +123,6 @@ function startDiscordBot(db, supabase) {
       activeVoiceSessions.set(guildId + ":" + userId, {
         guildId, userId, lastAt: Date.now(), monthKey: parisMonthKey(), dayKey: parisDayKey()
       });
-    }
-
-    function formatVoiceTime(totalSeconds) {
-      const seconds = Math.max(0, Number(totalSeconds) || 0);
-      const hours = Math.floor(seconds / 3600);
-      const minutes = Math.floor((seconds % 3600) / 60);
-      return hours > 0 ? hours + "h " + minutes + "m" : minutes + "m";
     }
 
     async function refreshRankingBoard() {
