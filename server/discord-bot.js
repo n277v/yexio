@@ -11,7 +11,7 @@ function startDiscordBot(db) {
   }
 
   const client = new Client({
-    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages],
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildVoiceStates],
     partials: [Partials.GuildMember]
   });
   const welcomeChannelId = process.env.WELCOME_CHANNEL_ID || "1578479364474150953";
@@ -41,6 +41,14 @@ function startDiscordBot(db) {
         PRIMARY KEY (guild_id, user_id)
       )
     `);
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS discord_voice_times (
+        guild_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        voice_seconds INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (guild_id, user_id)
+      )
+    `);
   } else {
     console.error("Discord niveaux : base de données non transmise, comptage désactivé.");
   }
@@ -61,6 +69,123 @@ function startDiscordBot(db) {
 
   client.once("ready", async () => {
     console.log("Discord bot connecté :", client.user.tag);
+    // Classements YEXIO : messages, niveaux et activité vocale.
+    const rankingChannelId = "1579090567995072543";
+    const rankingMarker = "YEXIO_RANKING_BOARD";
+    let rankingMessage = null;
+    const activeVoiceSessions = new Map();
+    const addVoiceSeconds = db ? db.prepare(`
+      INSERT INTO discord_voice_times (guild_id, user_id, voice_seconds)
+      VALUES (?, ?, ?)
+      ON CONFLICT(guild_id, user_id)
+      DO UPDATE SET voice_seconds = voice_seconds + excluded.voice_seconds
+    `) : null;
+
+    function flushVoiceSession(key) {
+      const session = activeVoiceSessions.get(key);
+      if (!session || !addVoiceSeconds) return;
+      const now = Date.now();
+      const elapsed = Math.floor((now - session.lastAt) / 1000);
+      if (elapsed > 0) {
+        addVoiceSeconds.run(session.guildId, session.userId, elapsed);
+        session.lastAt += elapsed * 1000;
+      }
+    }
+
+    function startVoiceSession(guildId, userId) {
+      activeVoiceSessions.set(guildId + ":" + userId, {
+        guildId, userId, lastAt: Date.now()
+      });
+    }
+
+    function formatVoiceTime(totalSeconds) {
+      const seconds = Math.max(0, Number(totalSeconds) || 0);
+      const hours = Math.floor(seconds / 3600);
+      const minutes = Math.floor((seconds % 3600) / 60);
+      return hours > 0 ? hours + "h " + minutes + "m" : minutes + "m";
+    }
+
+    async function refreshRankingBoard() {
+      if (!db) return;
+      try {
+        const channel = await client.channels.fetch(rankingChannelId);
+        if (!channel || !channel.isTextBased() || !channel.guild) {
+          console.error("Discord ranking : salon introuvable ou invalide.");
+          return;
+        }
+
+        if (!rankingMessage) {
+          const recent = await channel.messages.fetch({ limit: 50 });
+          rankingMessage = recent.find(message =>
+            message.author.id === client.user.id &&
+            message.embeds.some(embed => embed.footer?.text === rankingMarker)
+          ) || null;
+        }
+
+        const guildId = channel.guild.id;
+        const messageRows = db.prepare(
+          "SELECT user_id, message_count FROM discord_message_counts WHERE guild_id=? ORDER BY message_count DESC, user_id ASC LIMIT 10"
+        ).all(guildId);
+        const voiceRows = db.prepare(
+          "SELECT user_id, voice_seconds FROM discord_voice_times WHERE guild_id=? ORDER BY voice_seconds DESC, user_id ASC LIMIT 10"
+        ).all(guildId);
+
+        const levelRows = db.prepare(
+          "SELECT user_id, message_count FROM discord_message_counts WHERE guild_id=? ORDER BY message_count DESC, user_id ASC"
+        ).all(guildId).map(row => ({
+          user_id: row.user_id,
+          level: levelMilestones.filter(milestone => row.message_count >= milestone).length,
+          messages: row.message_count
+        })).sort((a, b) => b.level - a.level || b.messages - a.messages).slice(0, 10);
+
+        const lines = rows => rows.length
+          ? rows.map((row, index) => {
+              const name = "<@" + row.user_id + ">";
+              if (Object.prototype.hasOwnProperty.call(row, "voice_seconds")) {
+                return "**" + (index + 1) + ".** " + name + " — " + formatVoiceTime(row.voice_seconds);
+              }
+              if (Object.prototype.hasOwnProperty.call(row, "level")) {
+                return "**" + (index + 1) + ".** " + name + " — Level " + row.level + " (" + row.messages + " messages)";
+              }
+              return "**" + (index + 1) + ".** " + name + " — " + row.message_count + " messages";
+            }).join("\n")
+          : "No activity recorded yet.";
+
+        const embeds = [
+          new EmbedBuilder().setColor(0x3B82F6).setTitle("💬 Top 10 — Most messages").setDescription(lines(messageRows)).setFooter({ text: rankingMarker }),
+          new EmbedBuilder().setColor(0x8B5CF6).setTitle("🏆 Top 10 — Highest levels").setDescription(lines(levelRows)).setFooter({ text: rankingMarker }),
+          new EmbedBuilder().setColor(0x22C55E).setTitle("🎙️ Top 10 — Voice activity").setDescription(lines(voiceRows)).setFooter({ text: rankingMarker })
+        ];
+
+        if (rankingMessage) {
+          await rankingMessage.edit({ content: "**YEXIO RANKING** • Updates every 10 seconds", embeds });
+        } else {
+          rankingMessage = await channel.send({
+            content: "**YEXIO RANKING** • Updates every 10 seconds",
+            embeds
+          });
+        }
+      } catch (error) {
+        console.error("Discord ranking : actualisation impossible :", error);
+      }
+    }
+
+    if (db) {
+      // Reprend les sessions vocales déjà actives après le démarrage du bot.
+      for (const guild of client.guilds.cache.values()) {
+        for (const state of guild.voiceStates.cache.values()) {
+          if (state.channelId && state.member && !state.member.user.bot) {
+            startVoiceSession(guild.id, state.id);
+          }
+        }
+      }
+      refreshRankingBoard();
+      setInterval(() => {
+        for (const key of activeVoiceSessions.keys()) flushVoiceSession(key);
+        refreshRankingBoard();
+      }, 10000);
+    }
+
     if (verificationChannelId && verifiedRoleId) {
       try {
         const verificationChannel = await client.channels.fetch(verificationChannelId);
@@ -146,6 +271,22 @@ function startDiscordBot(db) {
     }
   });
 
+
+
+  client.on("voiceStateUpdate", (oldState, newState) => {
+    if (!db) return;
+    const member = newState.member || oldState.member;
+    if (!member || member.user.bot) return;
+    const key = member.guild.id + ":" + member.id;
+
+    if (oldState.channelId && oldState.channelId !== newState.channelId) {
+      flushVoiceSession(key);
+      activeVoiceSessions.delete(key);
+    }
+    if (newState.channelId && oldState.channelId !== newState.channelId) {
+      startVoiceSession(member.guild.id, member.id);
+    }
+  });
 
   client.on("messageCreate", async message => {
     if (!db || !message.guild || message.author.bot || message.webhookId) return;
