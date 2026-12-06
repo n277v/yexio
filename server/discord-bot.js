@@ -272,6 +272,119 @@ function startDiscordBot(db, supabase) {
         console.error("Discord commandes : enregistrement impossible :", error);
       }
 
+
+      // Automatic haul format reminder every 2 member posts.
+      try {
+        const haulChannelId = "1578687915444150292";
+        const haulChannel = await client.channels.fetch(haulChannelId);
+        if (haulChannel && haulChannel.isTextBased()) {
+          const haulMarker = "YEXIO_HAUL_FORMAT_REMINDER";
+          const recentHaulMessages = await haulChannel.messages.fetch({ limit: 100 });
+          const lastReminder = recentHaulMessages.find(message =>
+            message.author.id === client.user.id && message.embeds.some(embed => embed.footer?.text === haulMarker)
+          );
+          let haulMessagesSinceReminder = 0;
+          for (const msg of recentHaulMessages.values()) {
+            if (lastReminder && msg.id === lastReminder.id) break;
+            if (!msg.author.bot && !msg.webhookId) haulMessagesSinceReminder += 1;
+          }
+          const haulEmbed = new EmbedBuilder()
+            .setColor(0xF59E0B)
+            .setTitle("📦 Share Your Haul")
+            .setDescription([
+              "Want to show your latest package? Include these details:",
+              "",
+              "• **Items** — Photos and links of the products",
+              "• **Shipping** — Carrier and shipping line used",
+              "• **Weight** — Total package weight in kg",
+              "• **Cost** — Total shipping price",
+              "• **Delivery Time** — Number of days until arrival",
+              "• **Review** — Your opinion about product quality, packaging and delivery",
+              "",
+              "Help other members by sharing your experience! ❤️"
+            ].join("\n"))
+            .setFooter({ text: haulMarker });
+          client.on("messageCreate", async message => {
+            if (message.channelId !== haulChannelId || message.author.bot || message.webhookId) return;
+            haulMessagesSinceReminder += 1;
+            if (haulMessagesSinceReminder >= 2) {
+              haulMessagesSinceReminder = 0;
+              try {
+                await haulChannel.send({ embeds: [haulEmbed] });
+              } catch (error) {
+                console.error("Discord hauls : impossible d'envoyer le rappel :", error.message);
+              }
+            }
+          });
+          console.log("Discord hauls : rappel automatique activé (toutes les 2 publications).");
+        } else {
+          console.error("Discord hauls : salon introuvable ou invalide.");
+        }
+      } catch (error) {
+        console.error("Discord hauls : initialisation impossible :", error.message);
+      }
+
+      // Publish or update the server rules without creating duplicates.
+      try {
+        const rulesChannelId = "1576270486092914858";
+        const rulesChannel = await client.channels.fetch(rulesChannelId);
+        if (rulesChannel && rulesChannel.isTextBased()) {
+          const rulesMarker = "YEXIO_SERVER_RULES";
+          const rulesEmbed = new EmbedBuilder()
+            .setColor(0xA855F7)
+            .setTitle("📜 YEXIO SERVER RULES")
+            .setDescription([
+              "👋 **Welcome to YEXIO!** Please read and follow our rules.",
+              "",
+              "**1. 🤝・Respect Everyone**",
+              "Treat all members with respect. No insults, harassment or discrimination.",
+              "",
+              "**2. 🚫・No Spam**",
+              "No spam, flooding, excessive mentions or repeated messages.",
+              "",
+              "**3. 📢・No Advertising**",
+              "No unauthorized advertising or self-promotion.",
+              "",
+              "**4. 📌・Use the Right Channels**",
+              "Please use each channel for its intended purpose.",
+              "",
+              "**5. 🔞・No Inappropriate Content**",
+              "No NSFW, shocking or illegal content.",
+              "",
+              "**6. ⚠️・No Scamming**",
+              "Scams, fake links and phishing attempts are strictly forbidden.",
+              "",
+              "**7. 🛡️・Respect the Staff**",
+              "Follow staff instructions. If you have an issue, open a ticket.",
+              "",
+              "**8. 💬・Be Honest**",
+              "Do not spread false information about sellers, products or orders.",
+              "",
+              "**9. 🔒・Protect Your Privacy**",
+              "Never share personal information, yours or someone else's.",
+              "",
+              "**10. 💜・Have Fun!**",
+              "Enjoy YEXIO and respect the community!",
+              "",
+              "━━━━━━━━━━━━━━━━━━",
+              "",
+              "✅ **By staying in this server, you agree to follow these rules.**"
+            ].join("\n"))
+            .setFooter({ text: rulesMarker });
+          const recentRulesMessages = await rulesChannel.messages.fetch({ limit: 50 });
+          const existingRules = recentRulesMessages.find(message =>
+            message.author.id === client.user.id && message.embeds.some(embed => embed.footer?.text === rulesMarker)
+          );
+          if (existingRules) await existingRules.edit({ embeds: [rulesEmbed] });
+          else await rulesChannel.send({ embeds: [rulesEmbed] });
+          console.log("Discord règles : message publié ou actualisé.");
+        } else {
+          console.error("Discord règles : salon introuvable ou invalide.");
+        }
+      } catch (error) {
+        console.error("Discord règles : publication impossible :", error.message);
+      }
+
       // Supprime l'ancien panneau une seule fois pour laisser l'utilisateur publier son message.
       try {
         const rankingChannel = await client.channels.fetch(rankingChannelId);
