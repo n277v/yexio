@@ -235,7 +235,7 @@ function startDiscordBot(db, supabase) {
               "",
               "**/rank** — Check your monthly message rank, your messages and voice time, plus the members directly above and below you.",
               "",
-              "**/stat** — View your activity chart with messages and voice activity. Choose the last 24 hours, 7 days or 30 days.",
+              "**/stat** — View your activity chart with messages and voice activity. Choose today, the last 7 days or the last 30 days.",
               "",
               "Use these commands in this channel only. This guide refreshes every 15 messages."
             ].join("\n"))
@@ -515,7 +515,7 @@ function startDiscordBot(db, supabase) {
       if (!supabase) {
         return interaction.reply({ content: "Statistics are temporarily unavailable. Please contact the staff.", ephemeral: true });
       }
-      await interaction.deferReply({ ephemeral: true });
+      await interaction.deferReply();
       const guildId = interaction.guildId;
       const userId = interaction.user.id;
       try {
@@ -567,11 +567,12 @@ function startDiscordBot(db, supabase) {
 
         if (interaction.commandName === "stat") {
           const days = Number(interaction.options.getString("period"));
-          const today = new Date();
-          const start = new Date(today);
-          start.setUTCDate(start.getUTCDate() - (days - 1));
-          const startKey = parisDayKey(start);
-          const endKey = parisDayKey(today);
+          // Utilise midi UTC comme repère pour éviter les décalages de date liés au fuseau Europe/Paris.
+          const endKey = parisDayKey();
+          const endDate = new Date(endKey + "T12:00:00.000Z");
+          const startDate = new Date(endDate);
+          startDate.setUTCDate(startDate.getUTCDate() - (days - 1));
+          const startKey = parisDayKey(startDate);
           const { data: rows, error } = await supabase.from("discord_daily_activity")
             .select("day_key,message_count,voice_seconds")
             .eq("guild_id", guildId).eq("user_id", userId)
@@ -580,25 +581,34 @@ function startDiscordBot(db, supabase) {
           const byDay = new Map((rows || []).map(row => [row.day_key, row]));
           const data = [];
           for (let offset = 0; offset < days; offset += 1) {
-            const date = new Date(start);
-            date.setUTCDate(start.getUTCDate() + offset);
+            const date = new Date(startDate);
+            date.setUTCDate(startDate.getUTCDate() + offset);
             const key = parisDayKey(date);
             const row = byDay.get(key) || {};
             data.push({ key, messages: Number(row.message_count || 0), minutes: Math.floor(Number(row.voice_seconds || 0) / 60) });
           }
           const maxMessages = Math.max(1, ...data.map(row => row.messages));
           const maxMinutes = Math.max(1, ...data.map(row => row.minutes));
+          const makeBar = (value, max) => {
+            const filled = Math.max(0, Math.min(10, Math.round(value / max * 10)));
+            return (filled ? "🟦".repeat(filled) : "▫️") + (filled ? "⬛".repeat(10 - filled) : "");
+          };
           const graph = data.map(row => {
-            const msgBar = "🟦".repeat(Math.round(row.messages / maxMessages * 8));
-            const voiceBar = "🟩".repeat(Math.round(row.minutes / maxMinutes * 8));
-            return "**" + row.key.slice(5) + "**  " + (msgBar || "▫️") + " " + row.messages + "  " + (voiceBar || "▫️") + " " + row.minutes + "m";
+            const day = row.key.slice(8, 10) + "/" + row.key.slice(5, 7);
+            return "**" + day + "**  💬 " + makeBar(row.messages, maxMessages) + "  **" + row.messages + "**\n      🎙️ " + makeBar(row.minutes, maxMinutes).replaceAll("🟦", "🟩") + "  **" + row.minutes + " min**";
           }).join("\n");
           const totalMessages = data.reduce((sum, row) => sum + row.messages, 0);
           const totalMinutes = data.reduce((sum, row) => sum + row.minutes, 0);
+          const activeDays = data.filter(row => row.messages > 0 || row.minutes > 0).length;
           const embed = new EmbedBuilder().setColor(0x3B82F6)
-            .setTitle("📈 Your activity — " + (days === 1 ? "Today" : days + " days"))
-            .setDescription("🟦 Messages   🟩 Voice minutes\n\n" + (graph || "No activity recorded yet."))
-            .addFields({ name: "Messages", value: String(totalMessages), inline: true }, { name: "Voice time", value: formatVoiceTime(totalMinutes * 60), inline: true });
+            .setTitle("📊 YEXIO • Activity report")
+            .setDescription("**Period:** " + (days === 1 ? "Today" : "Last " + days + " days") + "\n🟦 **Messages**  •  🟩 **Voice minutes**\n\n" + (graph || "No activity recorded yet."))
+            .addFields(
+              { name: "💬 Total messages", value: String(totalMessages), inline: true },
+              { name: "🎙️ Voice time", value: formatVoiceTime(totalMinutes * 60), inline: true },
+              { name: "📅 Active days", value: activeDays + " / " + days, inline: true }
+            )
+            .setFooter({ text: "YEXIO activity • Daily statistics are collected from deployment onward" });
           return interaction.editReply({ embeds: [embed] });
         }
       } catch (error) {
