@@ -535,11 +535,11 @@ function startDiscordBot(db, supabase) {
           const pages = [];
           let page = "";
           for (const line of lines) {
-            if ((page + "\\n\\n" + line).length > 3800) {
+            if ((page + "\n\n" + line).length > 3800) {
               pages.push(page);
               page = line;
             } else {
-              page = page ? page + "\\n\\n" + line : line;
+              page = page ? page + "\n\n" + line : line;
             }
           }
           if (page) pages.push(page);
