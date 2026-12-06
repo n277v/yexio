@@ -1514,7 +1514,7 @@ app.listen(PORT, "0.0.0.0", () => {
 
 // Bot Discord : accueil des membres et système de tickets.
 try {
-  require("./discord-bot").startDiscordBot(db);
+  require("./discord-bot").startDiscordBot(db, supabase);
 } catch (error) {
   console.error("Discord bot : démarrage impossible :", error);
 }
