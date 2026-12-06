@@ -222,7 +222,9 @@ function startDiscordBot(db, supabase) {
                   { name: "Last 30 days", value: "30" }
                 ))
           ];
-          await client.application.commands.set(commands, guildId);
+          for (const command of commands) {
+            await client.application.commands.create(command, guildId);
+          }
 
           const guideMarker = "YEXIO_COMMANDS_GUIDE";
           const guideEmbed = new EmbedBuilder()
@@ -417,22 +419,26 @@ function startDiscordBot(db, supabase) {
       if (saveError) throw saveError;
 
       const dayKey = parisDayKey();
-      const { data: dailyCurrent, error: dailyReadError } = await supabase
-        .from("discord_daily_activity")
-        .select("message_count,voice_seconds")
-        .eq("guild_id", message.guild.id)
-        .eq("user_id", message.author.id)
-        .eq("day_key", dayKey)
-        .maybeSingle();
-      if (dailyReadError) throw dailyReadError;
-      const { error: dailySaveError } = await supabase.from("discord_daily_activity").upsert({
-        guild_id: message.guild.id,
-        user_id: message.author.id,
-        day_key: dayKey,
-        message_count: Number(dailyCurrent?.message_count || 0) + 1,
-        voice_seconds: Number(dailyCurrent?.voice_seconds || 0)
-      }, { onConflict: "guild_id,user_id,day_key" });
-      if (dailySaveError) throw dailySaveError;
+      try {
+        const { data: dailyCurrent, error: dailyReadError } = await supabase
+          .from("discord_daily_activity")
+          .select("message_count,voice_seconds")
+          .eq("guild_id", message.guild.id)
+          .eq("user_id", message.author.id)
+          .eq("day_key", dayKey)
+          .maybeSingle();
+        if (dailyReadError) throw dailyReadError;
+        const { error: dailySaveError } = await supabase.from("discord_daily_activity").upsert({
+          guild_id: message.guild.id,
+          user_id: message.author.id,
+          day_key: dayKey,
+          message_count: Number(dailyCurrent?.message_count || 0) + 1,
+          voice_seconds: Number(dailyCurrent?.voice_seconds || 0)
+        }, { onConflict: "guild_id,user_id,day_key" });
+        if (dailySaveError) throw dailySaveError;
+      } catch (dailyError) {
+        console.error("Discord stats quotidiennes : sauvegarde impossible :", dailyError.message);
+      }
 
       const monthKey = parisMonthKey();
       const { data: monthlyCurrent, error: monthlyReadError } = await supabase
