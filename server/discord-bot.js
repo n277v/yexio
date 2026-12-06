@@ -154,7 +154,7 @@ function startDiscordBot(db, supabase) {
       }
     }
 
-    client.on("voiceStateUpdate", (oldState, newState) => {
+    client.on("voiceStateUpdate", async (oldState, newState) => {
       if (!supabase) return;
       const member = newState.member || oldState.member;
       if (!member || member.user.bot) return;
