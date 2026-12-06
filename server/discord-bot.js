@@ -214,6 +214,7 @@ function startDiscordBot(db, supabase) {
           const commands = [
             new SlashCommandBuilder().setName("level").setDescription("View your level and progress to the next level."),
             new SlashCommandBuilder().setName("rank").setDescription("View your monthly message ranking and nearby members."),
+            new SlashCommandBuilder().setName("coupon").setDescription("View all available agent coupons."),
             new SlashCommandBuilder().setName("stat").setDescription("View your activity chart.").addStringOption(option =>
               option.setName("period").setDescription("Choose the period").setRequired(true)
                 .addChoices(
@@ -509,13 +510,26 @@ function startDiscordBot(db, supabase) {
 
   client.on("interactionCreate", async interaction => {
     if (interaction.isChatInputCommand()) {
+      if (interaction.commandName === "coupon") {
+        const couponEmbed = new EmbedBuilder()
+          .setColor(0xF59E0B)
+          .setTitle("🎟️ YEXIO | Agent coupons")
+          .setDescription([
+            "**Boonbuy** — `5EMNLAR3Y`",
+            "**Hypobuy** — `OCTHIPOTIME`",
+            "**Litbuy** — `LITOCTOBER`",
+            "**Lolobuy** — `RDG`"
+          ].join("\\n"))
+          .setFooter({ text: "Use the code when placing your order. Check validity with the agent." });
+        return interaction.reply({ embeds: [couponEmbed] });
+      }
       if (interaction.channelId !== dailyCommandChannelId) {
         return interaction.reply({ content: "Please use commands in <#" + dailyCommandChannelId + ">.", ephemeral: true });
       }
       if (!supabase) {
         return interaction.reply({ content: "Statistics are temporarily unavailable. Please contact the staff.", ephemeral: true });
       }
-      await interaction.deferReply({ ephemeral: interaction.commandName === "level" });
+      await interaction.deferReply({ ephemeral: false });
       const guildId = interaction.guildId;
       const userId = interaction.user.id;
       try {
