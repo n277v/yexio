@@ -3,7 +3,7 @@ const {
   ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder
 } = require("discord.js");
 
-function startDiscordBot(db) {
+function startDiscordBot(db, supabase) {
   const token = process.env.DISCORD_BOT_TOKEN;
   if (!token) {
     console.log("Discord bot : DISCORD_BOT_TOKEN absent, démarrage ignoré.");
@@ -32,25 +32,8 @@ function startDiscordBot(db) {
     1000: "1578697834708869252"
   };
 
-  if (db) {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS discord_message_counts (
-        guild_id TEXT NOT NULL,
-        user_id TEXT NOT NULL,
-        message_count INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (guild_id, user_id)
-      )
-    `);
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS discord_voice_times (
-        guild_id TEXT NOT NULL,
-        user_id TEXT NOT NULL,
-        voice_seconds INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (guild_id, user_id)
-      )
-    `);
-  } else {
-    console.error("Discord niveaux : base de données non transmise, comptage désactivé.");
+  if (!supabase) {
+    console.error("Discord statistiques : Supabase non configuré, niveaux et activité vocale désactivés.");
   }
   const welcomeText = [
     "👋 **Hi {user}, and welcome to YEXIO!**",
@@ -74,22 +57,26 @@ function startDiscordBot(db) {
     const rankingMarker = "YEXIO_RANKING_BOARD";
     let rankingMessage = null;
     const activeVoiceSessions = new Map();
-    const addVoiceSeconds = db ? db.prepare(`
-      INSERT INTO discord_voice_times (guild_id, user_id, voice_seconds)
-      VALUES (?, ?, ?)
-      ON CONFLICT(guild_id, user_id)
-      DO UPDATE SET voice_seconds = voice_seconds + excluded.voice_seconds
-    `) : null;
-
-    function flushVoiceSession(key) {
+    async function flushVoiceSession(key) {
       const session = activeVoiceSessions.get(key);
-      if (!session || !addVoiceSeconds) return;
+      if (!session || !supabase) return;
       const now = Date.now();
       const elapsed = Math.floor((now - session.lastAt) / 1000);
-      if (elapsed > 0) {
-        addVoiceSeconds.run(session.guildId, session.userId, elapsed);
-        session.lastAt += elapsed * 1000;
-      }
+      if (elapsed <= 0) return;
+      const { data: current, error: readError } = await supabase
+        .from("discord_voice_times")
+        .select("voice_seconds")
+        .eq("guild_id", session.guildId)
+        .eq("user_id", session.userId)
+        .maybeSingle();
+      if (readError) throw readError;
+      const { error } = await supabase.from("discord_voice_times").upsert({
+        guild_id: session.guildId,
+        user_id: session.userId,
+        voice_seconds: Number(current?.voice_seconds || 0) + elapsed
+      }, { onConflict: "guild_id,user_id" });
+      if (error) throw error;
+      session.lastAt += elapsed * 1000;
     }
 
     function startVoiceSession(guildId, userId) {
@@ -106,7 +93,7 @@ function startDiscordBot(db) {
     }
 
     async function refreshRankingBoard() {
-      if (!db) return;
+      if (!supabase) return;
       try {
         const channel = await client.channels.fetch(rankingChannelId);
         if (!channel || !channel.isTextBased() || !channel.guild) {
@@ -123,19 +110,16 @@ function startDiscordBot(db) {
         }
 
         const guildId = channel.guild.id;
-        const messageRows = db.prepare(
-          "SELECT user_id, message_count FROM discord_message_counts WHERE guild_id=? ORDER BY message_count DESC, user_id ASC LIMIT 10"
-        ).all(guildId);
-        const voiceRows = db.prepare(
-          "SELECT user_id, voice_seconds FROM discord_voice_times WHERE guild_id=? ORDER BY voice_seconds DESC, user_id ASC LIMIT 10"
-        ).all(guildId);
-
-        const levelRows = db.prepare(
-          "SELECT user_id, message_count FROM discord_message_counts WHERE guild_id=? ORDER BY message_count DESC, user_id ASC"
-        ).all(guildId).map(row => ({
+        const [{ data: messageRows, error: messageError }, { data: voiceRows, error: voiceError }, { data: allMessageRows, error: allMessageError }] = await Promise.all([
+          supabase.from("discord_message_counts").select("user_id,message_count").eq("guild_id", guildId).order("message_count", { ascending: false }).order("user_id", { ascending: true }).limit(10),
+          supabase.from("discord_voice_times").select("user_id,voice_seconds").eq("guild_id", guildId).order("voice_seconds", { ascending: false }).order("user_id", { ascending: true }).limit(10),
+          supabase.from("discord_message_counts").select("user_id,message_count").eq("guild_id", guildId).order("message_count", { ascending: false })
+        ]);
+        if (messageError || voiceError || allMessageError) throw messageError || voiceError || allMessageError;
+        const levelRows = (allMessageRows || []).map(row => ({
           user_id: row.user_id,
-          level: levelMilestones.filter(milestone => row.message_count >= milestone).length,
-          messages: row.message_count
+          level: levelMilestones.filter(milestone => Number(row.message_count) >= milestone).length,
+          messages: Number(row.message_count)
         })).sort((a, b) => b.level - a.level || b.messages - a.messages).slice(0, 10);
 
         const lines = rows => rows.length
@@ -171,13 +155,13 @@ function startDiscordBot(db) {
     }
 
     client.on("voiceStateUpdate", (oldState, newState) => {
-      if (!db) return;
+      if (!supabase) return;
       const member = newState.member || oldState.member;
       if (!member || member.user.bot) return;
       const key = member.guild.id + ":" + member.id;
 
       if (oldState.channelId && oldState.channelId !== newState.channelId) {
-        flushVoiceSession(key);
+        await flushVoiceSession(key).catch(error => console.error("Discord vocal : sauvegarde impossible :", error.message));
         activeVoiceSessions.delete(key);
       }
       if (newState.channelId && oldState.channelId !== newState.channelId) {
@@ -185,7 +169,7 @@ function startDiscordBot(db) {
       }
     });
 
-    if (db) {
+    if (supabase) {
       // Reprend les sessions vocales déjà actives après le démarrage du bot.
       for (const guild of client.guilds.cache.values()) {
         for (const state of guild.voiceStates.cache.values()) {
@@ -196,7 +180,9 @@ function startDiscordBot(db) {
       }
       refreshRankingBoard();
       setInterval(() => {
-        for (const key of activeVoiceSessions.keys()) flushVoiceSession(key);
+        for (const key of activeVoiceSessions.keys()) {
+          flushVoiceSession(key).catch(error => console.error("Discord vocal : sauvegarde impossible :", error.message));
+        }
         refreshRankingBoard();
       }, 10000);
     }
@@ -288,17 +274,23 @@ function startDiscordBot(db) {
 
 
   client.on("messageCreate", async message => {
-    if (!db || !message.guild || message.author.bot || message.webhookId) return;
+    if (!supabase || !message.guild || message.author.bot || message.webhookId) return;
 
     try {
-      const row = db.prepare(`
-        INSERT INTO discord_message_counts (guild_id, user_id, message_count)
-        VALUES (?, ?, 1)
-        ON CONFLICT(guild_id, user_id)
-        DO UPDATE SET message_count = message_count + 1
-        RETURNING message_count
-      `).get(message.guild.id, message.author.id);
-      const count = Number(row.message_count);
+      const { data: current, error: readError } = await supabase
+        .from("discord_message_counts")
+        .select("message_count")
+        .eq("guild_id", message.guild.id)
+        .eq("user_id", message.author.id)
+        .maybeSingle();
+      if (readError) throw readError;
+      const count = Number(current?.message_count || 0) + 1;
+      const { error: saveError } = await supabase.from("discord_message_counts").upsert({
+        guild_id: message.guild.id,
+        user_id: message.author.id,
+        message_count: count
+      }, { onConflict: "guild_id,user_id" });
+      if (saveError) throw saveError;
       if (!levelMilestones.includes(count)) return;
 
       const level = levelMilestones.indexOf(count) + 1;
