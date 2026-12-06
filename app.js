@@ -1,6 +1,6 @@
 
 const Yexio = (() => {
-  const CATS = ["Pull","Chaussure","T-shirt","Short","Pantalon","Casquette","Montre","Électronique","Doudoune","Veste","Accessoire","Autre"];
+  const CATS = ["Pull","Chaussure","T-shirt","Short","Pantalon","Ensemble","Casquette","Montre","Électronique","Doudoune","Veste","Accessoire","Autre"];
 
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({
     "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
