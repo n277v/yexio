@@ -613,8 +613,18 @@ function startDiscordBot(db, supabase) {
           return interaction.editReply({ embeds: [embed] });
         }
       } catch (error) {
-        console.error("Discord commandes :", error);
-        return interaction.editReply("Something went wrong while loading your statistics. Please try again later.");
+        console.error("Discord commandes [" + interaction.commandName + "] :", {
+          message: error?.message,
+          code: error?.code,
+          details: error?.details,
+          hint: error?.hint
+        });
+        const detail = [error?.message, error?.code].filter(Boolean).join(" • ").slice(0, 900);
+        return interaction.editReply({
+          content: "⚠️ Statistics error (" + interaction.commandName + "). " +
+            (detail || "Unknown database error") +
+            "\\nPlease send this message to the server staff."
+        });
       }
     }
 
