@@ -303,19 +303,31 @@ function startDiscordBot(db) {
 
       const level = levelMilestones.indexOf(count) + 1;
       const roleId = levelRoles[count];
+
+      // L'annonce de niveau doit fonctionner même si le bot ne peut pas attribuer le rôle.
       if (roleId) {
-        const member = await message.guild.members.fetch(message.author.id);
-        if (!member.roles.cache.has(roleId)) {
-          await member.roles.add(roleId, "YEXIO level milestone: " + count + " messages");
+        try {
+          const member = await message.guild.members.fetch(message.author.id);
+          if (!member.roles.cache.has(roleId)) {
+            await member.roles.add(roleId, "YEXIO level milestone: " + count + " messages");
+          }
+        } catch (roleError) {
+          console.error("Discord niveaux : impossible d'attribuer le rôle " + roleId + " :", roleError.message);
         }
       }
 
-      const levelChannel = await client.channels.fetch(levelChannelId);
-      if (levelChannel && levelChannel.isTextBased()) {
-        await levelChannel.send({
-          content: "<@" + message.author.id + "> Well done, you've reached level " + level + "!",
-          allowedMentions: { users: [message.author.id] }
-        });
+      try {
+        const levelChannel = await client.channels.fetch(levelChannelId);
+        if (levelChannel && levelChannel.isTextBased()) {
+          await levelChannel.send({
+            content: "<@" + message.author.id + "> Well done, you've reached level " + level + "!",
+            allowedMentions: { users: [message.author.id] }
+          });
+        } else {
+          console.error("Discord niveaux : salon level introuvable ou invalide.");
+        }
+      } catch (announcementError) {
+        console.error("Discord niveaux : impossible d'envoyer l'annonce dans #level :", announcementError.message);
       }
       console.log("Discord niveaux : " + message.author.tag + " atteint le niveau " + level + " (" + count + " messages).");
     } catch (error) {
