@@ -89,7 +89,7 @@ function startDiscordBot(db, supabase) {
       session.lastAt += elapsed * 1000;
       const { data: dailyCurrent, error: dailyReadError } = await supabase
         .from("discord_daily_activity")
-        .select("voice_seconds")
+        .select("message_count,voice_seconds")
         .eq("guild_id", session.guildId)
         .eq("user_id", session.userId)
         .eq("day_key", session.dayKey)
@@ -217,7 +217,7 @@ function startDiscordBot(db, supabase) {
             new SlashCommandBuilder().setName("stat").setDescription("View your activity chart.").addStringOption(option =>
               option.setName("period").setDescription("Choose the period").setRequired(true)
                 .addChoices(
-                  { name: "Last 24 hours", value: "1" },
+                  { name: "Today", value: "1" },
                   { name: "Last 7 days", value: "7" },
                   { name: "Last 30 days", value: "30" }
                 ))
@@ -254,7 +254,7 @@ function startDiscordBot(db, supabase) {
             if (messagesSinceGuideRefresh >= 15) {
               messagesSinceGuideRefresh = 0;
               const refreshedGuide = EmbedBuilder.from(guideEmbed)
-                .setFooter({ text: guideMarker + " • Updated" })
+                .setFooter({ text: guideMarker })
                 .setTimestamp();
               try {
                 await guideMessage.edit({ embeds: [refreshedGuide] });
@@ -590,7 +590,7 @@ function startDiscordBot(db, supabase) {
           const totalMessages = data.reduce((sum, row) => sum + row.messages, 0);
           const totalMinutes = data.reduce((sum, row) => sum + row.minutes, 0);
           const embed = new EmbedBuilder().setColor(0x3B82F6)
-            .setTitle("📈 Your activity — " + (days === 1 ? "24 hours" : days + " days"))
+            .setTitle("📈 Your activity — " + (days === 1 ? "Today" : days + " days"))
             .setDescription("🟦 Messages   🟩 Voice minutes\n\n" + (graph || "No activity recorded yet."))
             .addFields({ name: "Messages", value: String(totalMessages), inline: true }, { name: "Voice time", value: formatVoiceTime(totalMinutes * 60), inline: true });
           return interaction.editReply({ embeds: [embed] });
