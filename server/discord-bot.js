@@ -524,9 +524,11 @@ function startDiscordBot(db, supabase) {
           }
           const lines = eligible.map(agent => {
             const name = String(agent.name || "Agent").slice(0, 80);
-            const code = agent.coupon_code ? "\\n🎟️ Code: \`" + String(agent.coupon_code).slice(0, 80) + "\`" : "";
-            const link = /^https?:\\/\\//i.test(String(agent.coupon_url || ""))
-              ? "\\n🔗 [Open registration / coupon link](" + String(agent.coupon_url).replace(/[()\\s]/g, "") + ")"
+            const code = agent.coupon_code ? "\n🎟️ Code: `" + String(agent.coupon_code).slice(0, 80) + "`" : "";
+            const couponUrl = String(agent.coupon_url || "").trim();
+            const isHttpUrl = couponUrl.startsWith("https://") || couponUrl.startsWith("http://");
+            const link = isHttpUrl
+              ? "\n🔗 [Open registration / coupon link](" + couponUrl.replace(/[()\s]/g, "") + ")"
               : "";
             return "**" + name + "**" + code + link;
           });
