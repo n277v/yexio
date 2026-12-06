@@ -3,7 +3,7 @@ const {
   ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder
 } = require("discord.js");
 
-function startDiscordBot() {
+function startDiscordBot(db) {
   const token = process.env.DISCORD_BOT_TOKEN;
   if (!token) {
     console.log("Discord bot : DISCORD_BOT_TOKEN absent, démarrage ignoré.");
@@ -11,7 +11,7 @@ function startDiscordBot() {
   }
 
   const client = new Client({
-    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages],
     partials: [Partials.GuildMember]
   });
   const welcomeChannelId = process.env.WELCOME_CHANNEL_ID || "1578479364474150953";
@@ -20,6 +20,30 @@ function startDiscordBot() {
   const staffRoleId = process.env.TICKET_STAFF_ROLE_ID;
   const verificationChannelId = process.env.VERIFICATION_CHANNEL_ID || "1578480098145738793";
   const verifiedRoleId = process.env.VERIFIED_ROLE_ID || "1578735079939768330";
+  const levelChannelId = "1579090316126851217";
+  const levelMilestones = [5, 20, 50, 100, 200, 300, 450, 700, 1000];
+  const levelRoles = {
+    5: "1578697159178457088",
+    20: "1578697444882124920",
+    50: "1578697519414771762",
+    100: "1578697590109896795",
+    300: "1578697669503615026",
+    700: "1578697758255226971",
+    1000: "1578697834708869252"
+  };
+
+  if (db) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS discord_message_counts (
+        guild_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        message_count INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (guild_id, user_id)
+      )
+    `);
+  } else {
+    console.error("Discord niveaux : base de données non transmise, comptage désactivé.");
+  }
   const welcomeText = [
     "👋 **Hi {user}, and welcome to YEXIO!**",
     "",
@@ -119,6 +143,43 @@ function startDiscordBot() {
       }
     } catch (error) {
       console.error("Discord tickets : impossible de publier le menu :", error.message);
+    }
+  });
+
+
+  client.on("messageCreate", async message => {
+    if (!db || !message.guild || message.author.bot || message.webhookId) return;
+
+    try {
+      const row = db.prepare(`
+        INSERT INTO discord_message_counts (guild_id, user_id, message_count)
+        VALUES (?, ?, 1)
+        ON CONFLICT(guild_id, user_id)
+        DO UPDATE SET message_count = message_count + 1
+        RETURNING message_count
+      `).get(message.guild.id, message.author.id);
+      const count = Number(row.message_count);
+      if (!levelMilestones.includes(count)) return;
+
+      const level = levelMilestones.indexOf(count) + 1;
+      const roleId = levelRoles[count];
+      if (roleId) {
+        const member = await message.guild.members.fetch(message.author.id);
+        if (!member.roles.cache.has(roleId)) {
+          await member.roles.add(roleId, "YEXIO level milestone: " + count + " messages");
+        }
+      }
+
+      const levelChannel = await client.channels.fetch(levelChannelId);
+      if (levelChannel && levelChannel.isTextBased()) {
+        await levelChannel.send({
+          content: "<@" + message.author.id + "> Well done, you've reached level " + level + "!",
+          allowedMentions: { users: [message.author.id] }
+        });
+      }
+      console.log("Discord niveaux : " + message.author.tag + " atteint le niveau " + level + " (" + count + " messages).");
+    } catch (error) {
+      console.error("Discord niveaux : erreur de comptage ou attribution :", error);
     }
   });
 
