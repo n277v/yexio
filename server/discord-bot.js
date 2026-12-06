@@ -1,6 +1,7 @@
 const {
   Client, GatewayIntentBits, Partials, ChannelType, PermissionFlagsBits,
-  ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder
+  ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder,
+  SlashCommandBuilder
 } = require("discord.js");
 
 function startDiscordBot(db, supabase) {
@@ -22,10 +23,12 @@ function startDiscordBot(db, supabase) {
   const verifiedRoleId = process.env.VERIFIED_ROLE_ID || "1578735079939768330";
   const levelChannelId = "1579090316126851217";
   const levelMilestones = [5, 20, 50, 100, 200, 300, 450, 700, 1000];
-  const parisMonthKey = (date = new Date()) => {
-    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit" }).formatToParts(date);
-    return parts.find(part => part.type === "year").value + "-" + parts.find(part => part.type === "month").value;
+  const parisDayKey = (date = new Date()) => {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+    return parts.find(part => part.type === "year").value + "-" + parts.find(part => part.type === "month").value + "-" + parts.find(part => part.type === "day").value;
   };
+  const parisMonthKey = (date = new Date()) => parisDayKey(date).slice(0, 7);
+  const dailyCommandChannelId = "1579090081598406750";
   const levelRoles = {
     5: "1578697159178457088",
     20: "1578697444882124920",
@@ -84,16 +87,34 @@ function startDiscordBot(db, supabase) {
       }, { onConflict: "guild_id,user_id,month_key" });
       if (error) throw error;
       session.lastAt += elapsed * 1000;
+      const { data: dailyCurrent, error: dailyReadError } = await supabase
+        .from("discord_daily_activity")
+        .select("voice_seconds")
+        .eq("guild_id", session.guildId)
+        .eq("user_id", session.userId)
+        .eq("day_key", session.dayKey)
+        .maybeSingle();
+      if (dailyReadError) throw dailyReadError;
+      const { error: dailySaveError } = await supabase.from("discord_daily_activity").upsert({
+        guild_id: session.guildId,
+        user_id: session.userId,
+        day_key: session.dayKey,
+        message_count: Number(dailyCurrent?.message_count || 0),
+        voice_seconds: Number(dailyCurrent?.voice_seconds || 0) + elapsed
+      }, { onConflict: "guild_id,user_id,day_key" });
+      if (dailySaveError) throw dailySaveError;
       const currentMonth = parisMonthKey();
-      if (currentMonth !== session.monthKey) {
-        session.monthKey = currentMonth;
+      if (currentMonth !== session.monthKey) session.monthKey = currentMonth;
+      const currentDay = parisDayKey();
+      if (currentDay !== session.dayKey) {
+        session.dayKey = currentDay;
         session.lastAt = now;
       }
     }
 
     function startVoiceSession(guildId, userId) {
       activeVoiceSessions.set(guildId + ":" + userId, {
-        guildId, userId, lastAt: Date.now(), monthKey: parisMonthKey()
+        guildId, userId, lastAt: Date.now(), monthKey: parisMonthKey(), dayKey: parisDayKey()
       });
     }
 
@@ -183,6 +204,71 @@ function startDiscordBot(db, supabase) {
     });
 
     if (supabase) {
+      // Enregistre les commandes slash du serveur et publie le guide des commandes.
+      try {
+        const commandChannel = await client.channels.fetch(dailyCommandChannelId);
+        if (!commandChannel || !commandChannel.isTextBased() || !commandChannel.guild) {
+          console.error("Discord commandes : salon introuvable.");
+        } else {
+          const guildId = commandChannel.guild.id;
+          const commands = [
+            new SlashCommandBuilder().setName("level").setDescription("View your level and progress to the next level."),
+            new SlashCommandBuilder().setName("rank").setDescription("View your monthly message ranking and nearby members."),
+            new SlashCommandBuilder().setName("stat").setDescription("View your activity chart.").addStringOption(option =>
+              option.setName("period").setDescription("Choose the period").setRequired(true)
+                .addChoices(
+                  { name: "Last 24 hours", value: "1" },
+                  { name: "Last 7 days", value: "7" },
+                  { name: "Last 30 days", value: "30" }
+                ))
+          ];
+          await client.application.commands.set(commands, guildId);
+
+          const guideMarker = "YEXIO_COMMANDS_GUIDE";
+          const guideEmbed = new EmbedBuilder()
+            .setColor(0x3B82F6)
+            .setTitle("YEXIO | Member commands")
+            .setDescription([
+              "**/level** — Check your level, total messages and progress to the next level.",
+              "",
+              "**/rank** — Check your monthly message rank, your messages and voice time, plus the members directly above and below you.",
+              "",
+              "**/stat** — View your activity chart with messages and voice activity. Choose the last 24 hours, 7 days or 30 days.",
+              "",
+              "Use these commands in this channel only. This guide refreshes every 15 messages."
+            ].join("\n"))
+            .setFooter({ text: guideMarker })
+            .setTimestamp();
+          const recentGuideMessages = await commandChannel.messages.fetch({ limit: 50 });
+          let guideMessage = recentGuideMessages.find(message =>
+            message.author.id === client.user.id &&
+            message.embeds.some(embed => embed.footer?.text === guideMarker)
+          ) || null;
+          if (guideMessage) await guideMessage.edit({ embeds: [guideEmbed] });
+          else guideMessage = await commandChannel.send({ embeds: [guideEmbed] });
+
+          let messagesSinceGuideRefresh = 0;
+          client.on("messageCreate", async message => {
+            if (message.channelId !== dailyCommandChannelId || message.author.bot || message.webhookId) return;
+            messagesSinceGuideRefresh += 1;
+            if (messagesSinceGuideRefresh >= 15) {
+              messagesSinceGuideRefresh = 0;
+              const refreshedGuide = EmbedBuilder.from(guideEmbed)
+                .setFooter({ text: guideMarker + " • Updated" })
+                .setTimestamp();
+              try {
+                await guideMessage.edit({ embeds: [refreshedGuide] });
+                guideMessage = await commandChannel.messages.fetch(guideMessage.id);
+              } catch (error) {
+                console.error("Discord commandes : actualisation du guide impossible :", error.message);
+              }
+            }
+          });
+        }
+      } catch (error) {
+        console.error("Discord commandes : enregistrement impossible :", error);
+      }
+
       // Supprime l'ancien panneau une seule fois pour laisser l'utilisateur publier son message.
       try {
         const rankingChannel = await client.channels.fetch(rankingChannelId);
@@ -330,6 +416,24 @@ function startDiscordBot(db, supabase) {
       }, { onConflict: "guild_id,user_id" });
       if (saveError) throw saveError;
 
+      const dayKey = parisDayKey();
+      const { data: dailyCurrent, error: dailyReadError } = await supabase
+        .from("discord_daily_activity")
+        .select("message_count,voice_seconds")
+        .eq("guild_id", message.guild.id)
+        .eq("user_id", message.author.id)
+        .eq("day_key", dayKey)
+        .maybeSingle();
+      if (dailyReadError) throw dailyReadError;
+      const { error: dailySaveError } = await supabase.from("discord_daily_activity").upsert({
+        guild_id: message.guild.id,
+        user_id: message.author.id,
+        day_key: dayKey,
+        message_count: Number(dailyCurrent?.message_count || 0) + 1,
+        voice_seconds: Number(dailyCurrent?.voice_seconds || 0)
+      }, { onConflict: "guild_id,user_id,day_key" });
+      if (dailySaveError) throw dailySaveError;
+
       const monthKey = parisMonthKey();
       const { data: monthlyCurrent, error: monthlyReadError } = await supabase
         .from("discord_monthly_message_counts")
@@ -398,6 +502,105 @@ function startDiscordBot(db, supabase) {
   });
 
   client.on("interactionCreate", async interaction => {
+    if (interaction.isChatInputCommand()) {
+      if (interaction.channelId !== dailyCommandChannelId) {
+        return interaction.reply({ content: "Please use commands in <#" + dailyCommandChannelId + ">.", ephemeral: true });
+      }
+      if (!supabase) {
+        return interaction.reply({ content: "Statistics are temporarily unavailable. Please contact the staff.", ephemeral: true });
+      }
+      await interaction.deferReply({ ephemeral: true });
+      const guildId = interaction.guildId;
+      const userId = interaction.user.id;
+      try {
+        if (interaction.commandName === "level") {
+          const { data, error } = await supabase.from("discord_message_counts")
+            .select("message_count").eq("guild_id", guildId).eq("user_id", userId).maybeSingle();
+          if (error) throw error;
+          const messages = Number(data?.message_count || 0);
+          const level = levelMilestones.filter(value => messages >= value).length;
+          const nextMilestone = levelMilestones.find(value => messages < value);
+          const previousMilestone = level === 0 ? 0 : levelMilestones[level - 1];
+          const remaining = nextMilestone ? nextMilestone - messages : 0;
+          const progress = nextMilestone ? Math.max(0, Math.min(10, Math.floor(((messages - previousMilestone) / (nextMilestone - previousMilestone)) * 10))) : 10;
+          const bar = "🟦".repeat(progress) + "⬛".repeat(10 - progress);
+          const description = nextMilestone
+            ? "**" + remaining + " messages** left until level " + (level + 1) + ".\n" + bar + "\n" + messages + " / " + nextMilestone + " messages"
+            : "🏆 You have reached the maximum level!";
+          const embed = new EmbedBuilder().setColor(0x8B5CF6)
+            .setTitle(interaction.user.username + " — Level " + level)
+            .setDescription(description)
+            .addFields({ name: "Total messages", value: String(messages), inline: true }, { name: "Current level", value: String(level), inline: true });
+          return interaction.editReply({ embeds: [embed] });
+        }
+
+        if (interaction.commandName === "rank") {
+          const monthKey = parisMonthKey();
+          const [{ data: messageRows, error: messageError }, { data: voiceRows, error: voiceError }] = await Promise.all([
+            supabase.from("discord_monthly_message_counts").select("user_id,message_count")
+              .eq("guild_id", guildId).eq("month_key", monthKey).order("message_count", { ascending: false }).order("user_id", { ascending: true }),
+            supabase.from("discord_monthly_voice_times").select("user_id,voice_seconds")
+              .eq("guild_id", guildId).eq("month_key", monthKey)
+          ]);
+          if (messageError || voiceError) throw messageError || voiceError;
+          const voiceMap = new Map((voiceRows || []).map(row => [row.user_id, Number(row.voice_seconds || 0)]));
+          const ranking = messageRows || [];
+          const position = ranking.findIndex(row => row.user_id === userId);
+          if (position < 0) return interaction.editReply("You are not ranked yet this month. Send a message to get started!");
+          const current = ranking[position];
+          const personLine = (row, rank) => "**#" + (rank + 1) + " — <@" + row.user_id + ">**\n💬 " + Number(row.message_count) + " messages • 🎙️ " + formatVoiceTime(voiceMap.get(row.user_id) || 0);
+          const embed = new EmbedBuilder().setColor(0x3B82F6)
+            .setTitle("📊 Your monthly rank: #" + (position + 1))
+            .setDescription(personLine(current, position))
+            .addFields(
+              { name: "⬆️ Person above you", value: position > 0 ? personLine(ranking[position - 1], position - 1) : "You are at the top!", inline: false },
+              { name: "⬇️ Person below you", value: position < ranking.length - 1 ? personLine(ranking[position + 1], position + 1) : "No one is below you yet.", inline: false }
+            );
+          return interaction.editReply({ embeds: [embed] });
+        }
+
+        if (interaction.commandName === "stat") {
+          const days = Number(interaction.options.getString("period"));
+          const today = new Date();
+          const start = new Date(today);
+          start.setUTCDate(start.getUTCDate() - (days - 1));
+          const startKey = parisDayKey(start);
+          const endKey = parisDayKey(today);
+          const { data: rows, error } = await supabase.from("discord_daily_activity")
+            .select("day_key,message_count,voice_seconds")
+            .eq("guild_id", guildId).eq("user_id", userId)
+            .gte("day_key", startKey).lte("day_key", endKey).order("day_key", { ascending: true });
+          if (error) throw error;
+          const byDay = new Map((rows || []).map(row => [row.day_key, row]));
+          const data = [];
+          for (let offset = 0; offset < days; offset += 1) {
+            const date = new Date(start);
+            date.setUTCDate(start.getUTCDate() + offset);
+            const key = parisDayKey(date);
+            const row = byDay.get(key) || {};
+            data.push({ key, messages: Number(row.message_count || 0), minutes: Math.floor(Number(row.voice_seconds || 0) / 60) });
+          }
+          const maxMessages = Math.max(1, ...data.map(row => row.messages));
+          const maxMinutes = Math.max(1, ...data.map(row => row.minutes));
+          const graph = data.map(row => {
+            const msgBar = "🟦".repeat(Math.round(row.messages / maxMessages * 8));
+            const voiceBar = "🟩".repeat(Math.round(row.minutes / maxMinutes * 8));
+            return "**" + row.key.slice(5) + "**  " + (msgBar || "▫️") + " " + row.messages + "  " + (voiceBar || "▫️") + " " + row.minutes + "m";
+          }).join("\n");
+          const totalMessages = data.reduce((sum, row) => sum + row.messages, 0);
+          const totalMinutes = data.reduce((sum, row) => sum + row.minutes, 0);
+          const embed = new EmbedBuilder().setColor(0x3B82F6)
+            .setTitle("📈 Your activity — " + (days === 1 ? "24 hours" : days + " days"))
+            .setDescription("🟦 Messages   🟩 Voice minutes\n\n" + (graph || "No activity recorded yet."))
+            .addFields({ name: "Messages", value: String(totalMessages), inline: true }, { name: "Voice time", value: formatVoiceTime(totalMinutes * 60), inline: true });
+          return interaction.editReply({ embeds: [embed] });
+        }
+      } catch (error) {
+        console.error("Discord commandes :", error);
+        return interaction.editReply("Something went wrong while loading your statistics. Please try again later.");
+      }
+    }
+
     if (interaction.isButton() && interaction.customId === "yexio_verify_member") {
       if (!verifiedRoleId) {
         return interaction.reply({ content: "La vérification n'est pas encore configurée. Contacte le staff.", ephemeral: true });
