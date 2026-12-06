@@ -284,9 +284,11 @@ function startDiscordBot(db, supabase) {
             message.author.id === client.user.id && message.embeds.some(embed => embed.footer?.text === haulMarker)
           );
           let haulMessagesSinceReminder = 0;
-          for (const msg of recentHaulMessages.values()) {
-            if (lastReminder && msg.id === lastReminder.id) break;
-            if (!msg.author.bot && !msg.webhookId) haulMessagesSinceReminder += 1;
+          if (lastReminder) {
+            for (const msg of recentHaulMessages.values()) {
+              if (msg.id === lastReminder.id) break;
+              if (!msg.author.bot && !msg.webhookId) haulMessagesSinceReminder += 1;
+            }
           }
           const haulEmbed = new EmbedBuilder()
             .setColor(0xF59E0B)
