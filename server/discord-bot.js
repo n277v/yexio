@@ -22,6 +22,10 @@ function startDiscordBot(db, supabase) {
   const verifiedRoleId = process.env.VERIFIED_ROLE_ID || "1578735079939768330";
   const levelChannelId = "1579090316126851217";
   const levelMilestones = [5, 20, 50, 100, 200, 300, 450, 700, 1000];
+  const parisMonthKey = (date = new Date()) => {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit" }).formatToParts(date);
+    return parts.find(part => part.type === "year").value + "-" + parts.find(part => part.type === "month").value;
+  };
   const levelRoles = {
     5: "1578697159178457088",
     20: "1578697444882124920",
@@ -54,8 +58,9 @@ function startDiscordBot(db, supabase) {
     console.log("Discord bot connecté :", client.user.tag);
     // Classements YEXIO : messages, niveaux et activité vocale.
     const rankingChannelId = "1579090567995072543";
-    const rankingMarker = "YEXIO_RANKING_BOARD";
+    const rankingMarker = "YEXIO_RANKING_BOARD_V2";
     let rankingMessage = null;
+    let rankingAwaitingUserMessage = false;
     const activeVoiceSessions = new Map();
     async function flushVoiceSession(key) {
       const session = activeVoiceSessions.get(key);
@@ -64,24 +69,31 @@ function startDiscordBot(db, supabase) {
       const elapsed = Math.floor((now - session.lastAt) / 1000);
       if (elapsed <= 0) return;
       const { data: current, error: readError } = await supabase
-        .from("discord_voice_times")
+        .from("discord_monthly_voice_times")
         .select("voice_seconds")
         .eq("guild_id", session.guildId)
         .eq("user_id", session.userId)
+        .eq("month_key", session.monthKey)
         .maybeSingle();
       if (readError) throw readError;
-      const { error } = await supabase.from("discord_voice_times").upsert({
+      const { error } = await supabase.from("discord_monthly_voice_times").upsert({
         guild_id: session.guildId,
         user_id: session.userId,
+        month_key: session.monthKey,
         voice_seconds: Number(current?.voice_seconds || 0) + elapsed
-      }, { onConflict: "guild_id,user_id" });
+      }, { onConflict: "guild_id,user_id,month_key" });
       if (error) throw error;
       session.lastAt += elapsed * 1000;
+      const currentMonth = parisMonthKey();
+      if (currentMonth !== session.monthKey) {
+        session.monthKey = currentMonth;
+        session.lastAt = now;
+      }
     }
 
     function startVoiceSession(guildId, userId) {
       activeVoiceSessions.set(guildId + ":" + userId, {
-        guildId, userId, lastAt: Date.now()
+        guildId, userId, lastAt: Date.now(), monthKey: parisMonthKey()
       });
     }
 
@@ -93,7 +105,7 @@ function startDiscordBot(db, supabase) {
     }
 
     async function refreshRankingBoard() {
-      if (!supabase) return;
+      if (!supabase || rankingAwaitingUserMessage) return;
       try {
         const channel = await client.channels.fetch(rankingChannelId);
         if (!channel || !channel.isTextBased() || !channel.guild) {
@@ -110,9 +122,10 @@ function startDiscordBot(db, supabase) {
         }
 
         const guildId = channel.guild.id;
+        const monthKey = parisMonthKey();
         const [{ data: messageRows, error: messageError }, { data: voiceRows, error: voiceError }, { data: allMessageRows, error: allMessageError }] = await Promise.all([
-          supabase.from("discord_message_counts").select("user_id,message_count").eq("guild_id", guildId).order("message_count", { ascending: false }).order("user_id", { ascending: true }).limit(10),
-          supabase.from("discord_voice_times").select("user_id,voice_seconds").eq("guild_id", guildId).order("voice_seconds", { ascending: false }).order("user_id", { ascending: true }).limit(10),
+          supabase.from("discord_monthly_message_counts").select("user_id,message_count").eq("guild_id", guildId).eq("month_key", monthKey).order("message_count", { ascending: false }).order("user_id", { ascending: true }).limit(10),
+          supabase.from("discord_monthly_voice_times").select("user_id,voice_seconds").eq("guild_id", guildId).eq("month_key", monthKey).order("voice_seconds", { ascending: false }).order("user_id", { ascending: true }).limit(10),
           supabase.from("discord_message_counts").select("user_id,message_count").eq("guild_id", guildId).order("message_count", { ascending: false })
         ]);
         if (messageError || voiceError || allMessageError) throw messageError || voiceError || allMessageError;
@@ -136,9 +149,9 @@ function startDiscordBot(db, supabase) {
           : "No activity recorded yet.";
 
         const embeds = [
-          new EmbedBuilder().setColor(0x3B82F6).setTitle("💬 Top 10 — Most messages").setDescription(lines(messageRows)).setFooter({ text: rankingMarker }),
-          new EmbedBuilder().setColor(0x8B5CF6).setTitle("🏆 Top 10 — Highest levels").setDescription(lines(levelRows)).setFooter({ text: rankingMarker }),
-          new EmbedBuilder().setColor(0x22C55E).setTitle("🎙️ Top 10 — Voice activity").setDescription(lines(voiceRows)).setFooter({ text: rankingMarker })
+          new EmbedBuilder().setColor(0x3B82F6).setTitle("💬 Top 10 — Most messages this month").setDescription(lines(messageRows)).setFooter({ text: rankingMarker }),
+          new EmbedBuilder().setColor(0x8B5CF6).setTitle("🏆 Top 10 — Highest levels (lifetime)").setDescription(lines(levelRows)).setFooter({ text: rankingMarker }),
+          new EmbedBuilder().setColor(0x22C55E).setTitle("🎙️ Top 10 — Voice activity this month").setDescription(lines(voiceRows)).setFooter({ text: rankingMarker })
         ];
 
         if (rankingMessage) {
@@ -170,6 +183,25 @@ function startDiscordBot(db, supabase) {
     });
 
     if (supabase) {
+      // Supprime l'ancien panneau une seule fois pour laisser l'utilisateur publier son message.
+      try {
+        const rankingChannel = await client.channels.fetch(rankingChannelId);
+        if (rankingChannel && rankingChannel.isTextBased()) {
+          const recentRankingMessages = await rankingChannel.messages.fetch({ limit: 50 });
+          const oldRankingPanel = recentRankingMessages.find(message =>
+            message.author.id === client.user.id &&
+            message.embeds.some(embed => embed.footer?.text === "YEXIO_RANKING_BOARD")
+          );
+          if (oldRankingPanel) {
+            await oldRankingPanel.delete();
+            rankingAwaitingUserMessage = true;
+            console.log("Discord ranking : ancien panneau supprimé, en attente du message utilisateur.");
+          }
+        }
+      } catch (error) {
+        console.error("Discord ranking : impossible de supprimer l'ancien panneau :", error.message);
+      }
+
       // Reprend les sessions vocales déjà actives après le démarrage du bot.
       for (const guild of client.guilds.cache.values()) {
         for (const state of guild.voiceStates.cache.values()) {
@@ -178,7 +210,13 @@ function startDiscordBot(db, supabase) {
           }
         }
       }
-      refreshRankingBoard();
+      if (!rankingAwaitingUserMessage) refreshRankingBoard();
+      client.on("messageCreate", message => {
+        if (rankingAwaitingUserMessage && message.channelId === rankingChannelId && !message.author.bot) {
+          rankingAwaitingUserMessage = false;
+          refreshRankingBoard();
+        }
+      });
       setInterval(() => {
         for (const key of activeVoiceSessions.keys()) {
           flushVoiceSession(key).catch(error => console.error("Discord vocal : sauvegarde impossible :", error.message));
@@ -291,6 +329,23 @@ function startDiscordBot(db, supabase) {
         message_count: count
       }, { onConflict: "guild_id,user_id" });
       if (saveError) throw saveError;
+
+      const monthKey = parisMonthKey();
+      const { data: monthlyCurrent, error: monthlyReadError } = await supabase
+        .from("discord_monthly_message_counts")
+        .select("message_count")
+        .eq("guild_id", message.guild.id)
+        .eq("user_id", message.author.id)
+        .eq("month_key", monthKey)
+        .maybeSingle();
+      if (monthlyReadError) throw monthlyReadError;
+      const { error: monthlySaveError } = await supabase.from("discord_monthly_message_counts").upsert({
+        guild_id: message.guild.id,
+        user_id: message.author.id,
+        month_key: monthKey,
+        message_count: Number(monthlyCurrent?.message_count || 0) + 1
+      }, { onConflict: "guild_id,user_id,month_key" });
+      if (monthlySaveError) throw monthlySaveError;
       if (!levelMilestones.includes(count)) return;
 
       const level = levelMilestones.indexOf(count) + 1;
