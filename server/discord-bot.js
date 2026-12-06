@@ -170,6 +170,21 @@ function startDiscordBot(db) {
       }
     }
 
+    client.on("voiceStateUpdate", (oldState, newState) => {
+      if (!db) return;
+      const member = newState.member || oldState.member;
+      if (!member || member.user.bot) return;
+      const key = member.guild.id + ":" + member.id;
+
+      if (oldState.channelId && oldState.channelId !== newState.channelId) {
+        flushVoiceSession(key);
+        activeVoiceSessions.delete(key);
+      }
+      if (newState.channelId && oldState.channelId !== newState.channelId) {
+        startVoiceSession(member.guild.id, member.id);
+      }
+    });
+
     if (db) {
       // Reprend les sessions vocales déjà actives après le démarrage du bot.
       for (const guild of client.guilds.cache.values()) {
@@ -271,22 +286,6 @@ function startDiscordBot(db) {
     }
   });
 
-
-
-  client.on("voiceStateUpdate", (oldState, newState) => {
-    if (!db) return;
-    const member = newState.member || oldState.member;
-    if (!member || member.user.bot) return;
-    const key = member.guild.id + ":" + member.id;
-
-    if (oldState.channelId && oldState.channelId !== newState.channelId) {
-      flushVoiceSession(key);
-      activeVoiceSessions.delete(key);
-    }
-    if (newState.channelId && oldState.channelId !== newState.channelId) {
-      startVoiceSession(member.guild.id, member.id);
-    }
-  });
 
   client.on("messageCreate", async message => {
     if (!db || !message.guild || message.author.bot || message.webhookId) return;
