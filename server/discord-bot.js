@@ -511,17 +511,48 @@ function startDiscordBot(db, supabase) {
   client.on("interactionCreate", async interaction => {
     if (interaction.isChatInputCommand()) {
       if (interaction.commandName === "coupon") {
-        const couponEmbed = new EmbedBuilder()
-          .setColor(0xF59E0B)
-          .setTitle("🎟️ YEXIO | Agent coupons")
-          .setDescription([
-            "**Boonbuy** — `5EMNLAR3Y`",
-            "**Hypobuy** — `OCTHIPOTIME`",
-            "**Litbuy** — `LITOCTOBER`",
-            "**Lolobuy** — `RDG`"
-          ].join("\\n"))
-          .setFooter({ text: "Use the code when placing your order. Check validity with the agent." });
-        return interaction.reply({ embeds: [couponEmbed] });
+        await interaction.deferReply();
+        try {
+          const response = await fetch("https://yexio.onrender.com/api/agents");
+          if (!response.ok) throw new Error("YEXIO agents API returned " + response.status);
+          const agents = await response.json();
+          const eligible = (Array.isArray(agents) ? agents : []).filter(agent =>
+            agent && (agent.coupon_url || agent.coupon_code)
+          );
+          if (!eligible.length) {
+            return interaction.editReply("No agent coupons are available on the YEXIO website right now.");
+          }
+          const lines = eligible.map(agent => {
+            const name = String(agent.name || "Agent").slice(0, 80);
+            const code = agent.coupon_code ? "\\n🎟️ Code: \`" + String(agent.coupon_code).slice(0, 80) + "\`" : "";
+            const link = /^https?:\\/\\//i.test(String(agent.coupon_url || ""))
+              ? "\\n🔗 [Open registration / coupon link](" + String(agent.coupon_url).replace(/[()\\s]/g, "") + ")"
+              : "";
+            return "**" + name + "**" + code + link;
+          });
+          const pages = [];
+          let page = "";
+          for (const line of lines) {
+            if ((page + "\\n\\n" + line).length > 3800) {
+              pages.push(page);
+              page = line;
+            } else {
+              page = page ? page + "\\n\\n" + line : line;
+            }
+          }
+          if (page) pages.push(page);
+          const embeds = pages.slice(0, 10).map((description, index) =>
+            new EmbedBuilder()
+              .setColor(0xF59E0B)
+              .setTitle(index === 0 ? "🎟️ YEXIO | Agent coupons" : "🎟️ YEXIO | Agent coupons (continued)")
+              .setDescription(description)
+              .setFooter({ text: "Live data from the YEXIO website" })
+          );
+          return interaction.editReply({ embeds });
+        } catch (error) {
+          console.error("Discord coupons : impossible de charger les coupons YEXIO :", error);
+          return interaction.editReply("Impossible to load the coupons from the YEXIO website right now. Please try again later.");
+        }
       }
       if (interaction.channelId !== dailyCommandChannelId) {
         return interaction.reply({ content: "Please use commands in <#" + dailyCommandChannelId + ">.", ephemeral: true });
