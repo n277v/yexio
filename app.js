@@ -1428,35 +1428,6 @@ const Yexio = (() => {
       }
     });
 
-    const chinaImportButton = document.getElementById("chinagrails-import-button");
-    chinaImportButton?.addEventListener("click", async () => {
-      const output = document.getElementById("chinagrails-import-result");
-      const url = document.getElementById("chinagrails-seller-url")?.value.trim();
-      chinaImportButton.disabled = true;
-      chinaImportButton.textContent = "Import en cours…";
-      if (output) output.textContent = "Lecture du vendeur et récupération des articles…";
-      try {
-        const result = await api("/api/admin/import/chinagrails", {
-          method: "POST",
-          body: JSON.stringify({ url })
-        });
-        if (output) output.textContent =
-          "Terminé : " + result.imported + " article(s) ajouté(s), " +
-          result.duplicates + " doublon(s) ignoré(s), " +
-          result.skipped + " article(s) ignoré(s). " +
-          result.pagesRead + " page(s) lue(s).";
-        await loadProducts();
-        await loadSellers();
-        say("Import Yishan terminé.");
-      } catch (error) {
-        if (output) output.textContent = "Import impossible : " + error.message;
-        say(error.message);
-      } finally {
-        chinaImportButton.disabled = false;
-        chinaImportButton.textContent = "Importer tous les articles de Yishan";
-      }
-    });
-
     const productForm = document.getElementById("product-form");
 
     if (productForm) {
