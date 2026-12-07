@@ -126,6 +126,22 @@
 
     </form>
 
+
+    <!-- IMPORT BOUTIQUE CHINAGRAILS -->
+    <section id="section-chinagrails" class="admin-section">
+      <div class="section-head"><h2>Importer une boutique ChinaGrails</h2></div>
+      <div class="panel">
+        <p class="muted">Colle le lien de la boutique ChinaGrails. YEXIO recherchera les articles disponibles, puis tu pourras sélectionner ceux à ajouter au catalogue.</p>
+        <label>Lien de la boutique ChinaGrails
+          <input id="cg-store-url" type="url" placeholder="https://chinagrails.com/..." autocomplete="url">
+        </label>
+        <button type="button" class="btn" id="cg-preview">Rechercher les articles</button>
+        <p id="cg-message" role="status" aria-live="polite"></p>
+        <div id="cg-results" class="cg-results"></div>
+        <button type="button" class="btn" id="cg-import-selected" hidden>Ajouter les articles sélectionnés</button>
+      </div>
+    </section>
+
     <!-- AGENTS -->
     <section class="section">
       <h2>Gérer les agents</h2>
