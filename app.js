@@ -1440,6 +1440,11 @@ const Yexio = (() => {
     const cgImportButton = document.getElementById("cg-import-selected");
     const cgPasteButton = document.getElementById("cg-load-pasted");
     const cgPasteData = document.getElementById("cg-pasted-data");
+    document.getElementById("cg-copy-bookmarklet")?.addEventListener("click", async () => {
+      const code = `javascript:(()=>{const out=[];for(const a of document.querySelectorAll('a[href*="weidian.com"]')){let n=a;for(let i=0;i<6&&n;i++,n=n.parentElement){const im=n.querySelector('img');const t=(n.innerText||n.textContent||'').replace(/\\s+/g,' ').trim();if(im&&(t||im.alt)){out.push({title:(im.alt||t).slice(0,180),image:im.currentSrc||im.src||'',price:(t.match(/[¥￥]\\s?\\d+(?:[.,]\\d+)?/)||[])[0]||'',product_url:a.href,source_url:a.href,category:'Autre',seller:'ChinaGrails'});break;}}}const unique=[...new Map(out.map(x=>[x.product_url,x])).values()];const json=JSON.stringify(unique);if(!unique.length){alert('Aucun lien Weidian détecté sur cette page.');return;}const done=()=>alert(unique.length+' article(s) copiés. Retourne sur YEXIO et colle les données.');if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(json).then(done).catch(()=>prompt('Copie ces données :',json));}else prompt('Copie ces données :',json);})();`;
+      try { await navigator.clipboard.writeText(code); if (cgMessage) cgMessage.textContent = "Outil copié. Ajoute-le aux favoris de Chrome en collant le code dans le champ URL du favori."; }
+      catch { if (cgMessage) cgMessage.textContent = "La copie automatique est bloquée par Chrome. Autorise le presse-papiers ou réessaie."; }
+    });
     const showChinaGrailsItems = items => {
       chinaGrailsItems = Array.isArray(items) ? items.filter(item => item && item.title) : [];
       if (!chinaGrailsItems.length) {
