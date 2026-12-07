@@ -49,7 +49,11 @@ const Yexio = (() => {
   function productLink(p) {
     const agent = selectedAgent() || agentsCache.find(a => a.name === p.agent);
 
-    if (!agent?.url_template || !p.product_url) return p.product_url || "";
+    if (!p.product_url) return "";
+    // ChinaGrails source links redirect to the original Weidian listing.
+    // Its internal item ID must not be used as a Weidian product ID.
+    if (/chinagrails\.com\/go\/source\?item=/i.test(p.product_url)) return p.product_url;
+    if (!agent?.url_template) return p.product_url;
 
     const match = p.product_url.match(
       /(?:item\.html\?id=|\/item\/|\/product\/|weidian\.com\/item\.html\?itemID=)(\d+)/i
