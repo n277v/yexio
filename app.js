@@ -688,7 +688,7 @@ const Yexio = (() => {
             ${p.weight_g ? `<p><b>Poids :</b> ${esc(p.weight_g)} g${p.weight_source === "estimated" ? " (estimé)" : ""}</p>` : ""}
             <p><b>Agent sélectionné :</b> ${esc(selectedAgent()?.name || p.agent || "—")}</p>
             ${p.seller ? `<p class="product-seller"><b>Vendeur :</b> <a href="catalogue.html?vendeur=${encodeURIComponent(p.seller)}">${esc(p.seller)}</a> <span class="muted">· Voir tous ses articles</span></p>` : ""}
-            ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Voir le produit chez mon agent ↗</a>` : ""}
+            ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Ouvrir le lien d'achat ↗</a>` : ""}
             <button class="btn btn-secondary" type="button" id="share-product">Partager cet article ↗</button>
             <p id="share-product-message" class="muted" aria-live="polite"></p>
           </div>
