@@ -10,6 +10,7 @@ const multer = require("multer");
 const Database = require("better-sqlite3");
 const rateLimit = require("express-rate-limit");
 const { createClient } = require("@supabase/supabase-js");
+const { registerChinaGrailsImport } = require("./chinagrails");
 
 const app = express();
 app.set("trust proxy", 1);
@@ -812,6 +813,8 @@ async function findSupabaseDuplicate(productUrl, exceptId = null) {
     normalizeProductUrl(row.product_url) === normalized
   ) || null;
 }
+
+registerChinaGrailsImport(app, { adminOnly, supabase, db, categories, notifyDiscordNewProduct });
 
 app.post("/api/products", adminOnly, async (req, res) => {
   const b = productValues(req.body || {});
