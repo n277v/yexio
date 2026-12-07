@@ -7,7 +7,7 @@ const YISHAN_PRODUCTS = [
     seller: "Yishan",
     product_url: "https://chinagrails.com/go/source?item=119610",
     image: "https://chinagrails.com/media/items/119610/p3-mvlkcxz1.webp",
-    description: "Vendeur Yishan · Prix affiché sur ChinaGrails : 127 ¥ · Source Weidian via redirection ChinaGrails.",
+    description: "",
     sizes: "XXS, XS, S, M, L, XL",
     colors: "",
     weight_g: 807,
@@ -35,7 +35,7 @@ const YISHAN_PRODUCTS = [
     seller: "Yishan",
     product_url: "https://chinagrails.com/go/source?item=119581",
     image: "https://chinagrails.com/media/items/119581/p0-mvlkc7we.webp",
-    description: "Vendeur Yishan · Prix affiché sur ChinaGrails : 152 ¥ · Source Weidian via redirection ChinaGrails.",
+    description: "",
     sizes: "XXS, XS, S, M, L, XL",
     colors: "",
     weight_g: 800,
@@ -65,12 +65,20 @@ async function seedYishanProducts({ db, supabase }) {
         const { data: existing, error: findError } = await supabase
           .from("products").select("id").eq("product_url", product.product_url).limit(1);
         if (findError) throw findError;
-        if (existing?.length) continue;
+        if (existing?.length) {
+          const { error } = await supabase.from("products")
+            .update({ description: "" }).eq("product_url", product.product_url);
+          if (error) throw error;
+          continue;
+        }
         const { error } = await supabase.from("products").insert(product);
         if (error) throw error;
       } else {
         const existing = db.prepare("SELECT id FROM products WHERE product_url=? LIMIT 1").get(product.product_url);
-        if (existing) continue;
+        if (existing) {
+          db.prepare("UPDATE products SET description='' WHERE product_url=?").run(product.product_url);
+          continue;
+        }
         db.prepare(
           "INSERT INTO products(title,category,price,agent,seller,product_url,image,description,sizes,colors,qc_images,weight_g,weight_source) " +
           "VALUES(@title,@category,@price,@agent,@seller,@product_url,@image,@description,@sizes,@colors,@qc_images,@weight_g,@weight_source)"
