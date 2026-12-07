@@ -82,7 +82,7 @@ const Yexio = (() => {
           <div class="card-body">
             <div class="card-meta">${esc(p.category)}</div>
             <h3>${esc(p.title)}</h3>
-            <p>${esc(p.description || "Découvre cet article.")}</p>
+            ${p.description ? `<p>${esc(p.description)}</p>` : ""}
             <div class="card-bottom">
               <small>${esc(p.seller || p.agent || "YEXIO")}</small>
               <b>${esc(p.price || "Voir la fiche")}</b>
