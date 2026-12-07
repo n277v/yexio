@@ -1141,6 +1141,60 @@ const Yexio = (() => {
 
     document.getElementById("find-qc")?.addEventListener("click",findQC);
 
+
+    // Import de boutique ChinaGrails : prévisualisation puis sélection manuelle.
+    let chinaGrailsItems = [];
+    const cgMessage = document.getElementById("cg-message");
+    const cgResults = document.getElementById("cg-results");
+    const cgImportButton = document.getElementById("cg-import-selected");
+    document.getElementById("cg-preview")?.addEventListener("click", async () => {
+      const url = document.getElementById("cg-store-url")?.value.trim();
+      if (!url) { if (cgMessage) cgMessage.textContent = "Colle d’abord le lien de ta boutique."; return; }
+      const button = document.getElementById("cg-preview");
+      button.disabled = true;
+      if (cgMessage) cgMessage.textContent = "Recherche des articles en cours…";
+      if (cgResults) cgResults.innerHTML = "";
+      if (cgImportButton) cgImportButton.hidden = true;
+      try {
+        const result = await api("/api/admin/chinagrails/preview", {method:"POST",body:JSON.stringify({url})});
+        chinaGrailsItems = Array.isArray(result.items) ? result.items : [];
+        if (!chinaGrailsItems.length) {
+          if (cgMessage) cgMessage.textContent = result.message || "Aucun article détecté sur cette page. Essaie le lien direct de la boutique.";
+          return;
+        }
+        cgResults.innerHTML = chinaGrailsItems.map((item,index) => `
+          <label class="cg-item">
+            <input type="checkbox" data-cg-index="${index}" checked>
+            ${item.image ? `<img src="${esc(item.image)}" alt="" loading="lazy">` : '<span class="cg-no-image">Pas de photo</span>'}
+            <span><b>${esc(item.title)}</b><small>${esc(item.price || "Prix non disponible")}</small></span>
+          </label>`).join("");
+        if (cgMessage) cgMessage.textContent = chinaGrailsItems.length + " article(s) trouvé(s). Coche ceux que tu veux ajouter.";
+        if (cgImportButton) cgImportButton.hidden = false;
+      } catch (error) {
+        if (cgMessage) cgMessage.textContent = "Impossible de lire cette boutique : " + error.message;
+      } finally { button.disabled = false; }
+    });
+    cgImportButton?.addEventListener("click", async () => {
+      const selected = [...(cgResults?.querySelectorAll("[data-cg-index]:checked") || [])]
+        .map(input => chinaGrailsItems[Number(input.dataset.cgIndex)]).filter(Boolean);
+      if (!selected.length) { if (cgMessage) cgMessage.textContent = "Sélectionne au moins un article."; return; }
+      cgImportButton.disabled = true;
+      let added = 0, failed = 0;
+      for (const item of selected) {
+        try {
+          await api("/api/products", {method:"POST",body:JSON.stringify({
+            title:item.title, category:item.category || "Autre", seller:item.seller || "ChinaGrails",
+            product_url:item.product_url || item.source_url, image:item.image || "",
+            description:"", qc_images:[], sizes:"", colors:"", price:item.price || ""
+          })});
+          added++;
+        } catch (error) { failed++; }
+      }
+      if (cgMessage) cgMessage.textContent = added + " article(s) ajouté(s) au catalogue" + (failed ? " · " + failed + " ignoré(s) (doublon ou erreur)." : ".") + " Les nouveaux articles sont également envoyés sur Discord si la publication automatique est configurée.";
+      cgImportButton.disabled = false;
+      await loadProducts();
+    });
+
     const productForm = document.getElementById("product-form");
 
     if (productForm) ensureProductFields(productForm);
