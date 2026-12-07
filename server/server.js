@@ -10,7 +10,7 @@ const multer = require("multer");
 const Database = require("better-sqlite3");
 const rateLimit = require("express-rate-limit");
 const { createClient } = require("@supabase/supabase-js");
-const { registerChinaGrailsImport } = require("./chinagrails");
+const { seedYishanProducts } = require("./yishan-seed");
 
 const app = express();
 app.set("trust proxy", 1);
@@ -814,8 +814,6 @@ async function findSupabaseDuplicate(productUrl, exceptId = null) {
   ) || null;
 }
 
-registerChinaGrailsImport(app, { adminOnly, supabase, db, categories, notifyDiscordNewProduct });
-
 app.post("/api/products", adminOnly, async (req, res) => {
   const b = productValues(req.body || {});
   if (!b.title || !categories.includes(b.category)) {
@@ -1509,6 +1507,8 @@ app.use(express.static(root, { index: false }));
 app.get("*", (_req, res) => {
   res.sendFile(path.join(root, "index.html"));
 });
+
+void seedYishanProducts({ db, supabase });
 
 const PORT = Number(process.env.PORT) || 3000;
 app.listen(PORT, "0.0.0.0", () => {
