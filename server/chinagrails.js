@@ -44,7 +44,7 @@ function firstImage($, root) {
 }
 
 function extractPrice(text) {
-  const match = String(text || "").replace(/,/g, "").match(/(?:¥|￥|CNY|RMB)\s*\d+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?\s*(?:¥|￥|CNY|RMB)/i);
+  const match = String(text || "").replace(/,/g, "").match(/(?:¥|￥|CNY|RMB|US\$|\$)\s*\d+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?\s*(?:¥|￥|CNY|RMB|USD)/i);
   return match ? match[0].replace(/\s+/g, " ").trim() : "";
 }
 
