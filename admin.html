@@ -161,6 +161,13 @@
           <input id="cg-store-url" type="url" placeholder="https://chinagrails.com/..." autocomplete="url">
         </label>
         <button type="button" class="btn" id="cg-preview">Rechercher les articles</button>
+        <div class="cg-browser-import">
+          <p class="muted"><b>Si ChinaGrails affiche une erreur 403 :</b> ouvre la boutique dans Chrome, utilise le petit outil de copie fourni par YEXIO, puis colle ici les données récupérées.</p>
+          <label>Données des articles copiées depuis Chrome
+            <textarea id="cg-pasted-data" rows="5" placeholder='Colle ici les données JSON copiées depuis la boutique'></textarea>
+          </label>
+          <button type="button" class="btn" id="cg-load-pasted">Afficher les articles copiés</button>
+        </div>
         <p id="cg-message" role="status" aria-live="polite"></p>
         <div id="cg-results" class="cg-results"></div>
         <button type="button" class="btn" id="cg-import-selected" hidden>Ajouter les articles sélectionnés</button>
