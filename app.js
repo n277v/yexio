@@ -1438,6 +1438,33 @@ const Yexio = (() => {
     const cgMessage = document.getElementById("cg-message");
     const cgResults = document.getElementById("cg-results");
     const cgImportButton = document.getElementById("cg-import-selected");
+    const cgPasteButton = document.getElementById("cg-load-pasted");
+    const cgPasteData = document.getElementById("cg-pasted-data");
+    const showChinaGrailsItems = items => {
+      chinaGrailsItems = Array.isArray(items) ? items.filter(item => item && item.title) : [];
+      if (!chinaGrailsItems.length) {
+        if (cgMessage) cgMessage.textContent = "Aucun article exploitable trouvé. Vérifie les données copiées depuis ChinaGrails.";
+        if (cgImportButton) cgImportButton.hidden = true;
+        if (cgResults) cgResults.innerHTML = "";
+        return;
+      }
+      cgResults.innerHTML = chinaGrailsItems.map((item,index) => `
+        <label class="cg-item">
+          <input type="checkbox" data-cg-index="${index}" checked>
+          ${item.image ? `<img src="${esc(item.image)}" alt="" loading="lazy">` : '<span class="cg-no-image">Pas de photo</span>'}
+          <span><b>${esc(item.title)}</b><small>${esc(item.price || "Prix non disponible")}</small></span>
+        </label>`).join("");
+      if (cgMessage) cgMessage.textContent = chinaGrailsItems.length + " article(s) trouvé(s). Coche ceux que tu veux ajouter.";
+      if (cgImportButton) cgImportButton.hidden = false;
+    };
+    cgPasteButton?.addEventListener("click", () => {
+      try {
+        const parsed = JSON.parse(cgPasteData?.value || "[]");
+        showChinaGrailsItems(Array.isArray(parsed) ? parsed : parsed.items);
+      } catch {
+        if (cgMessage) cgMessage.textContent = "Les données ne sont pas au format JSON valide. Recommence la copie depuis Chrome.";
+      }
+    });
     document.getElementById("cg-preview")?.addEventListener("click", async () => {
       const url = document.getElementById("cg-store-url")?.value.trim();
       if (!url) { if (cgMessage) cgMessage.textContent = "Colle d’abord le lien de ta boutique."; return; }
@@ -1448,19 +1475,8 @@ const Yexio = (() => {
       if (cgImportButton) cgImportButton.hidden = true;
       try {
         const result = await api("/api/admin/chinagrails/preview", {method:"POST",body:JSON.stringify({url})});
-        chinaGrailsItems = Array.isArray(result.items) ? result.items : [];
-        if (!chinaGrailsItems.length) {
-          if (cgMessage) cgMessage.textContent = result.message || "Aucun article détecté sur cette page. Essaie le lien direct de la boutique.";
-          return;
-        }
-        cgResults.innerHTML = chinaGrailsItems.map((item,index) => `
-          <label class="cg-item">
-            <input type="checkbox" data-cg-index="${index}" checked>
-            ${item.image ? `<img src="${esc(item.image)}" alt="" loading="lazy">` : '<span class="cg-no-image">Pas de photo</span>'}
-            <span><b>${esc(item.title)}</b><small>${esc(item.price || "Prix non disponible")}</small></span>
-          </label>`).join("");
-        if (cgMessage) cgMessage.textContent = chinaGrailsItems.length + " article(s) trouvé(s). Coche ceux que tu veux ajouter.";
-        if (cgImportButton) cgImportButton.hidden = false;
+        showChinaGrailsItems(result.items);
+        if (!result.items?.length && cgMessage) cgMessage.textContent = result.message || "Aucun article détecté. Utilise la méthode de copie depuis Chrome ci-dessous.";
       } catch (error) {
         if (cgMessage) cgMessage.textContent = "Impossible de lire cette boutique : " + error.message;
       } finally { button.disabled = false; }
