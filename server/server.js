@@ -710,6 +710,72 @@ app.get("/api/admin/check", adminOnly, (_req, res) => {
   res.json({ success: true });
 });
 
+
+app.post("/api/admin/chinagrails/preview", adminOnly, async (req, res) => {
+  try {
+    const raw = clean(req.body?.url, 2000);
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:" || !/(^|\.)chinagrails\.com$/i.test(parsed.hostname)) {
+      return res.status(400).json({error:"Entre un lien HTTPS valide de chinagrails.com."});
+    }
+    const response = await fetch(parsed.toString(), {
+      headers: {"User-Agent":"Mozilla/5.0 (compatible; YEXIO importer/1.0)","Accept":"text/html,application/xhtml+xml"}
+    });
+    if (!response.ok) return res.status(502).json({error:"ChinaGrails a répondu avec le code " + response.status + "."});
+    const html = await response.text();
+    const found = new Map();
+    const absolute = value => {
+      try { return new URL(String(value || ""), parsed).toString(); } catch { return ""; }
+    };
+    const add = item => {
+      const title = clean(item.title || item.name, 180);
+      if (!title) return;
+      const source = absolute(item.url || item.product_url || item["@id"]);
+      const imageValue = Array.isArray(item.image) ? item.image[0] : item.image;
+      const image = absolute(typeof imageValue === "string" ? imageValue : imageValue?.url);
+      const price = clean(item.price || item.offers?.price || "", 80);
+      const key = source || title.toLowerCase();
+      if (!found.has(key)) found.set(key, {
+        title, source_url:source, product_url:source, image,
+        price, category:"Autre", seller:"ChinaGrails"
+      });
+    };
+    for (const match of html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+      try {
+        const data = JSON.parse(match[1]);
+        const walk = value => {
+          if (!value) return;
+          if (Array.isArray(value)) return value.forEach(walk);
+          if (typeof value !== "object") return;
+          if (value["@type"] === "Product" || (Array.isArray(value["@type"]) && value["@type"].includes("Product"))) add(value);
+          if (value.itemListElement) walk(value.itemListElement);
+          if (value.item) walk(value.item);
+          if (value["@graph"]) walk(value["@graph"]);
+        };
+        walk(data);
+      } catch {}
+    }
+    // Fallback: parse product links with their nearby image and visible title.
+    if (!found.size) {
+      for (const match of html.matchAll(/<a\b[^>]*href=["']([^"']*(?:\/item\/|\/product\/)[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+        const href = absolute(match[1]);
+        const body = match[2];
+        const img = body.match(/<img\b[^>]*(?:src|data-src)=["']([^"']+)["'][^>]*>/i);
+        const alt = body.match(/<img\b[^>]*alt=["']([^"']+)["']/i);
+        const title = (alt?.[1] || body.replace(/<[^>]+>/g," ").replace(/\s+/g," ")).trim();
+        if (href && title) add({title,url:href,image:img?.[1] || ""});
+      }
+    }
+    return res.json({
+      items:[...found.values()].slice(0,200),
+      message:found.size ? "" : "La page ne contient pas de fiches produits lisibles directement. ChinaGrails peut charger les articles avec JavaScript ou bloquer l’accès automatique."
+    });
+  } catch (error) {
+    console.error("Import ChinaGrails :", error);
+    return res.status(400).json({error:"Lien invalide ou page inaccessible."});
+  }
+});
+
 // PRODUITS
 app.get("/api/products", async (_req, res) => {
   if (supabase) {
