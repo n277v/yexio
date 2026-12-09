@@ -861,37 +861,28 @@ const Yexio = (() => {
     const found = new Set();
     const seen = new Set();
 
-    function visit(value, depth = 0) {
-      if (!value || depth > 7) return;
+    function visit(value, depth = 0, imageContext = false) {
+      if (!value || depth > 9) return;
       if (typeof value === "string") {
-        if (/^https?:\/\/.+\.(jpg|jpeg|png|webp)(\?.*)?$/i.test(value)) {
-          found.add(value);
-        }
+        const isImageUrl = /^https?:\\/\\//i.test(value) &&
+          (imageContext || /\\.(jpg|jpeg|png|webp|gif)(?:[?#].*)?$/i.test(value));
+        if (isImageUrl) found.add(value);
         return;
       }
       if (typeof value !== "object" || seen.has(value)) return;
       seen.add(value);
-
       if (Array.isArray(value)) {
-        value.forEach(v => visit(v,depth + 1));
+        value.forEach(v => visit(v, depth + 1, imageContext));
         return;
       }
-
-      for (const [key,v] of Object.entries(value)) {
-        if (typeof v === "string" &&
-          /image|photo|picture|img|url/i.test(key) &&
-          /^https?:\/\//i.test(v)) {
-          found.add(v);
-        } else {
-          visit(v,depth + 1);
-        }
+      for (const [key, child] of Object.entries(value)) {
+        const keyIsImage = /image|photo|picture|img|thumbnail|qc/i.test(key);
+        visit(child, depth + 1, imageContext || keyIsImage);
       }
     }
-
     visit(data);
     return [...found];
   }
-
   // La route /api/lookup renvoie les prix et le poids.
   function extractLookupInfo(data) {
     const toNumber = value => {
@@ -1457,7 +1448,6 @@ const Yexio = (() => {
       cgResults.innerHTML = chinaGrailsItems.map((item,index) => `
         <label class="cg-item">
           <input type="checkbox" data-cg-index="${index}" checked>
-          ${item.image ? `<img src="${esc(item.image)}" alt="" loading="lazy">` : '<span class="cg-no-image">Pas de photo</span>'}
           <span><b>${esc(item.title)}</b><small>${esc(item.price || "Prix non disponible")}</small></span>
         </label>`).join("");
       if (cgMessage) cgMessage.textContent = chinaGrailsItems.length + " article(s) trouvé(s). Coche ceux que tu veux ajouter.";
@@ -1507,8 +1497,9 @@ const Yexio = (() => {
         try {
           await api("/api/products", {method:"POST",body:JSON.stringify({
             title:item.title, category:item.category || "Autre", seller:sellerName, product_url:weidianUrl,
-            image:photos[0] || item.image || "", description:"", qc_images:photos, sizes:"", colors:"",
-            price:details.price !== null ? String(details.price) + " €" : (item.price || ""),
+            image:photos[0] || "", description:"", qc_images:photos, sizes:"", colors:"",
+            // Utilise le prix affiché sur ChinaGrails, sans le remplacer par une valeur RepsAPI erronée.
+            price:item.price || "",
             weight_g:details.weight, weight_source:details.weight_source || ""
           })});
           added++; if (photos.length || details.price !== null || details.weight !== null) qcFound++;
