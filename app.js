@@ -1513,7 +1513,7 @@ const Yexio = (() => {
       if (cgResults) cgResults.innerHTML = "";
       if (cgImportButton) cgImportButton.hidden = true;
       try {
-        const result = await api("/api/admin/chinagrails/preview?url=" + encodeURIComponent(url));
+        const result = await api("/api/admin/chinagrails/preview", {method:"POST", body:JSON.stringify({url})});
         await showChinaGrailsItems(result.items || []);
       } catch (error) {
         if (cgMessage) cgMessage.textContent = error.message;
