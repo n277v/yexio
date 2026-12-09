@@ -1519,7 +1519,7 @@ const Yexio = (() => {
       for (const item of chinaGrailsItems) {
         const weidianUrl = item.product_url || item.source_url || "";
         const info = item._yexio;
-        if (/^https:\/\/(?:www\.)?weidian\.com\\//i.test(weidianUrl) &&
+        if (/^https:\/\/(?:www\.)?weidian\.com\//i.test(weidianUrl) &&
             (info.price === null || info.weight === null || !info.photos.length)) {
           const needsQc = !info.photos.length;
           const needsLookup = info.price === null || info.weight === null;
