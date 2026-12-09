@@ -1493,7 +1493,7 @@ const Yexio = (() => {
       }
       const parseImportedNumber = value => {
         if (value === null || value === undefined || value === "") return null;
-        const match = String(value).replace(/\\s/g, "").match(/[0-9]+(?:[.,][0-9]+)?/);
+        const match = String(value).replace(/\s/g, "").match(/[0-9]+(?:[.,][0-9]+)?/);
         if (!match) return null;
         const number = Number(match[0].replace(",", "."));
         return Number.isFinite(number) && number > 0 ? number : null;
@@ -1519,7 +1519,7 @@ const Yexio = (() => {
       for (const item of chinaGrailsItems) {
         const weidianUrl = item.product_url || item.source_url || "";
         const info = item._yexio;
-        if (/^https:\/\/(?:www\\.)?weidian\\.com\\//i.test(weidianUrl) &&
+        if (/^https:\/\/(?:www\.)?weidian\.com\\//i.test(weidianUrl) &&
             (info.price === null || info.weight === null || !info.photos.length)) {
           const needsQc = !info.photos.length;
           const needsLookup = info.price === null || info.weight === null;
