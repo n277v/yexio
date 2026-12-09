@@ -1513,39 +1513,24 @@ const Yexio = (() => {
       });
       if (cgImportButton) cgImportButton.hidden = true;
       renderChinaGrailsItems();
-      if (cgMessage) cgMessage.textContent = "Vérification des informations manquantes…";
+      if (cgMessage) cgMessage.textContent = "Lecture des données ChinaGrails…";
 
       let completed = 0;
       for (const item of chinaGrailsItems) {
         const weidianUrl = item.product_url || item.source_url || "";
         const info = item._yexio;
-        if (/^https:\/\/(?:www\.)?weidian\.com\//i.test(weidianUrl) &&
-            (info.price === null || info.weight === null || !info.photos.length)) {
-          const needsQc = !info.photos.length;
-          const needsLookup = info.price === null || info.weight === null;
-          const tasks = [];
-          if (needsQc) tasks.push(api("/api/qc?url=" + encodeURIComponent(weidianUrl)).then(data => ({type:"qc",data})));
-          if (needsLookup) tasks.push(api("/api/lookup?url=" + encodeURIComponent(weidianUrl)).then(data => ({type:"lookup",data})));
-          const results = await Promise.allSettled(tasks);
-          for (const result of results) {
-            if (result.status !== "fulfilled") continue;
-            if (result.value.type === "qc" && !info.photos.length) {
-              info.photos = extractQcPhotoUrls(result.value.data);
-            }
-            if (result.value.type === "lookup") {
-              const details = extractLookupInfo(result.value.data);
-              if (info.price === null) info.price = details.price;
-              if (info.weight === null) {
-                info.weight = details.weight;
-                if (details.weight_source) info.weight_source = details.weight_source;
-              }
-            }
-          }
+        // Ne jamais remplacer un prix ou un poids absent par une estimation RepsAPI.
+        // RepsAPI est utilisé uniquement pour compléter les photos QC manquantes.
+        if (!info.photos.length && /^https:\/\/(?:www\.)?weidian\.com\//i.test(weidianUrl)) {
+          try {
+            const qcData = await api("/api/qc?url=" + encodeURIComponent(weidianUrl));
+            info.photos = extractQcPhotoUrls(qcData);
+          } catch {}
         }
         info.done = true;
         completed++;
         renderChinaGrailsItems();
-        if (cgMessage) cgMessage.textContent = "Vérification… " + completed + "/" + chinaGrailsItems.length + " article(s).";
+        if (cgMessage) cgMessage.textContent = "Lecture… " + completed + "/" + chinaGrailsItems.length + " article(s).";
       }
       if (cgMessage) cgMessage.textContent = chinaGrailsItems.length + " article(s) analysé(s). Coche ceux que tu veux ajouter.";
       if (cgImportButton) cgImportButton.hidden = false;
