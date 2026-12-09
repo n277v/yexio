@@ -1446,7 +1446,44 @@ const Yexio = (() => {
       try { await navigator.clipboard.writeText(code); if (cgMessage) cgMessage.textContent = "Nouvel outil copie. Remplace le code de ton favori Chrome par celui-ci."; }
       catch { if (cgMessage) cgMessage.textContent = "La copie automatique est bloquee par Chrome. Reessaie."; }
     });
-    const showChinaGrailsItems = items => {
+    const extractQcPhotoUrls = data => {
+      const photos = new Set();
+      const batches = Array.isArray(data?.batches) ? data.batches : [];
+      for (const batch of batches) {
+        if (Array.isArray(batch?.photos)) {
+          for (const photo of batch.photos) {
+            const url = typeof photo === "string" ? photo : photo?.url;
+            if (typeof url === "string" && /^https:\/\//i.test(url)) photos.add(url);
+          }
+        }
+      }
+      return [...photos].slice(0,30);
+    };
+
+    const renderChinaGrailsItems = () => {
+      if (!cgResults) return;
+      cgResults.innerHTML = chinaGrailsItems.map((item,index) => {
+        const info = item._yexio || {};
+        const price = info.price !== null && info.price !== undefined
+          ? Number(info.price).toFixed(2).replace(".", ",") + " €"
+          : (info.done ? "Prix indisponible" : "Recherche du prix…");
+        const weight = info.weight !== null && info.weight !== undefined
+          ? Math.round(Number(info.weight)) + " g"
+          : (info.done ? "Poids indisponible" : "Recherche du poids…");
+        const photos = Array.isArray(info.photos) ? info.photos : [];
+        return `
+          <label class="cg-item">
+            <input type="checkbox" data-cg-index="${index}" checked>
+            <span><b>${esc(item.title)}</b>
+              <small>Prix : ${esc(price)} · Poids : ${esc(weight)}</small>
+              <small>${info.done ? (photos.length ? photos.length + " photo(s) QC trouvée(s)" : "Aucune photo QC trouvée") : "Recherche des photos QC…"}</small>
+              ${photos.length ? `<span class="cg-qc-thumbs">${photos.slice(0,4).map(url => `<img src="${esc(url)}" alt="Photo QC" loading="lazy">`).join("")}</span>` : ""}
+            </span>
+          </label>`;
+      }).join("");
+    };
+
+    const showChinaGrailsItems = async items => {
       chinaGrailsItems = Array.isArray(items) ? items.filter(item => item && item.title) : [];
       if (!chinaGrailsItems.length) {
         if (cgMessage) cgMessage.textContent = "Aucun article exploitable trouvé. Vérifie les données copiées depuis ChinaGrails.";
@@ -1454,15 +1491,38 @@ const Yexio = (() => {
         if (cgResults) cgResults.innerHTML = "";
         return;
       }
-      cgResults.innerHTML = chinaGrailsItems.map((item,index) => `
-        <label class="cg-item">
-          <input type="checkbox" data-cg-index="${index}" checked>
-          ${item.image ? `<img src="${esc(item.image)}" alt="" loading="lazy">` : '<span class="cg-no-image">Pas de photo</span>'}
-          <span><b>${esc(item.title)}</b><small>${esc(item.price || "Prix non disponible")}</small></span>
-        </label>`).join("");
-      if (cgMessage) cgMessage.textContent = chinaGrailsItems.length + " article(s) trouvé(s). Coche ceux que tu veux ajouter.";
+      chinaGrailsItems.forEach(item => {
+        item._yexio = {price:null,weight:null,weight_source:"",photos:[],done:false};
+      });
+      if (cgImportButton) cgImportButton.hidden = true;
+      renderChinaGrailsItems();
+      if (cgMessage) cgMessage.textContent = "Recherche du prix, du poids et des photos QC dans RepsAPI…";
+
+      let completed = 0;
+      for (const item of chinaGrailsItems) {
+        const weidianUrl = item.product_url || item.source_url || "";
+        if (/^https:\/\/(?:www\.)?weidian\.com\//i.test(weidianUrl)) {
+          const [qcResult,lookupResult] = await Promise.allSettled([
+            api("/api/qc?url=" + encodeURIComponent(weidianUrl)),
+            api("/api/lookup?url=" + encodeURIComponent(weidianUrl))
+          ]);
+          if (qcResult.status === "fulfilled") item._yexio.photos = extractQcPhotoUrls(qcResult.value);
+          if (lookupResult.status === "fulfilled") {
+            const details = extractLookupInfo(lookupResult.value);
+            item._yexio.price = details.price;
+            item._yexio.weight = details.weight;
+            item._yexio.weight_source = details.weight_source || "";
+          }
+        }
+        item._yexio.done = true;
+        completed++;
+        renderChinaGrailsItems();
+        if (cgMessage) cgMessage.textContent = "Analyse RepsAPI… " + completed + "/" + chinaGrailsItems.length + " article(s).";
+      }
+      if (cgMessage) cgMessage.textContent = chinaGrailsItems.length + " article(s) analysé(s). Coche ceux que tu veux ajouter.";
       if (cgImportButton) cgImportButton.hidden = false;
     };
+
     cgPasteButton?.addEventListener("click", () => {
       try {
         const parsed = JSON.parse(cgPasteData?.value || "[]");
@@ -1493,36 +1553,30 @@ const Yexio = (() => {
       const sellerName = document.getElementById("cg-seller-name")?.value.trim() || "";
       if (!sellerName) { if (cgMessage) cgMessage.textContent = "Indique le nom du vendeur avant l’ajout."; document.getElementById("cg-seller-name")?.focus(); return; }
       cgImportButton.disabled = true;
-      let added = 0, failed = 0, noWeidian = 0, qcFound = 0;
-      if (cgMessage) cgMessage.textContent = "Recherche des photos QC, du prix et du poids…";
+      let added = 0, failed = 0, noWeidian = 0;
+      if (cgMessage) cgMessage.textContent = "Enregistrement des articles et des données RepsAPI…";
       for (const item of selected) {
         const weidianUrl = item.product_url || item.source_url || "";
         if (!/^https:\/\/(?:www\.)?weidian\.com\//i.test(weidianUrl)) { failed++; noWeidian++; continue; }
-        const results = await Promise.allSettled([
-          api("/api/qc?url=" + encodeURIComponent(weidianUrl)),
-          api("/api/lookup?url=" + encodeURIComponent(weidianUrl))
-        ]);
-        const photos = results[0].status === "fulfilled" ? extractPhotoUrls(results[0].value).slice(0,30) : [];
-        const details = results[1].status === "fulfilled" ? extractLookupInfo(results[1].value) : {price:null,weight:null,weight_source:""};
+        const info = item._yexio || {};
         try {
           await api("/api/products", {method:"POST",body:JSON.stringify({
             title:item.title, category:item.category || "Autre", seller:sellerName, product_url:weidianUrl,
-            image:photos[0] || item.image || "", description:"", qc_images:photos, sizes:"", colors:"",
-            price:details.price !== null ? String(details.price) + " €" : (item.price || ""),
-            weight_g:details.weight, weight_source:details.weight_source || ""
+            image:info.photos?.[0] || "", description:"", qc_images:info.photos || [], sizes:"", colors:"",
+            price:info.price !== null && info.price !== undefined ? String(info.price) + " €" : "",
+            weight_g:info.weight, weight_source:info.weight_source || ""
           })});
-          added++; if (photos.length || details.price !== null || details.weight !== null) qcFound++;
+          added++;
         } catch (error) { failed++; }
       }
       let message = added + " article(s) ajouté(s) pour le vendeur « " + sellerName + " ».";
-      if (qcFound) message += " Données QC récupérées pour " + qcFound + " article(s).";
       if (noWeidian) message += " " + noWeidian + " ignoré(s) : véritable lien Weidian introuvable.";
       if (failed > noWeidian) message += " " + (failed - noWeidian) + " doublon(s) ou erreur(s).";
       if (cgMessage) cgMessage.textContent = message;
       cgImportButton.disabled = false;
       await loadProducts();
     });
-  
+
     const productForm = document.getElementById("product-form");
 
     if (productForm) {
