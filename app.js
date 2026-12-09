@@ -1451,7 +1451,7 @@ const Yexio = (() => {
               <b>${esc(item.title)}</b>
               <small>Prix : ${esc(price)} · Poids : ${esc(weight)}</small>
               <small>${photos.length ? photos.length + " photo(s) QC trouvée(s)" : "Aucune photo QC dans la base"}</small>
-              ${photos.length ? `<span class="cg-qc-thumbs">${photos.slice(0,4).map(url => `<img src="${esc(url)}" alt="Photo QC" loading="lazy">`).join("")}</span>` : ""}
+              ${photos.length ? `<span class="cg-qc-thumbs">${photos.slice(0,4).map(url => `<img src="${esc(url)}" alt="Photo QC" loading="lazy" style="width:68px;height:68px;object-fit:cover;border-radius:8px;margin:5px 5px 0 0">`).join("")}</span>` : ""}
             </span>
           </label>`;
       }).join("");
