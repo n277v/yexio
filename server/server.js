@@ -1399,53 +1399,98 @@ app.get("/api/lookup", adminOnly, async (req, res) => {
   const url = String(req.query.url || "");
 
   if (!validWeidianUrl(url)) {
-    return res.status(400).json({error:"Seuls les liens Weidian HTTPS sont acceptés."});
+    return res.status(400).json({
+      error: "Seuls les liens Weidian HTTPS sont acceptés."
+    });
   }
+
   if (!process.env.REPSAPI_KEY) {
-    return res.status(503).json({error:"REPSAPI_KEY n'est pas configurée sur le serveur."});
+    return res.status(503).json({
+      error: "REPSAPI_KEY n'est pas configurée sur le serveur."
+    });
   }
 
   try {
-    // Demande directement les prix convertis en euros. RepsAPI renvoie
-    // price_local sous forme d'objet {low, high, currency}, pas d'un nombre.
+    // On demande maintenant le prix d'origine en yuan chinois.
     const response = await fetch(
-      "https://repsapi.pl/v1/lookup?url=" + encodeURIComponent(url) + "&currency=EUR",
+      "https://repsapi.pl/v1/lookup?url=" +
+        encodeURIComponent(url) + "&currency=CNY",
       {
-        headers:{Authorization:"Bearer " + process.env.REPSAPI_KEY},
-        signal:AbortSignal.timeout(20000)
+        headers: {
+          Authorization: "Bearer " + process.env.REPSAPI_KEY
+        },
+        signal: AbortSignal.timeout(20000)
       }
     );
+
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) return res.status(response.status).json(data);
+
+    if (!response.ok) {
+      return res.status(response.status).json(data);
+    }
 
     const measuredWeight = Number(data?.warehouse?.weight_g);
     const estimatedWeight = Number(data?.weight_estimate?.grams);
+
     const weight = Number.isFinite(measuredWeight) && measuredWeight > 0
       ? measuredWeight
       : Number.isFinite(estimatedWeight) && estimatedWeight > 0
-        ? estimatedWeight : null;
-    const weightSource = weight === null ? "" : measuredWeight > 0 ? "measured" : "estimated";
+        ? estimatedWeight
+        : null;
 
-    const localLow = Number(data?.price_local?.low);
-    const localHigh = Number(data?.price_local?.high);
-    const priceEur = Number.isFinite(localLow) && localLow > 0
-      ? localLow
-      : Number.isFinite(localHigh) && localHigh > 0 ? localHigh : null;
+    const weightSource = weight === null
+      ? ""
+      : measuredWeight > 0
+        ? "measured"
+        : "estimated";
+
+    const priceLow = Number(data?.price?.low);
+    const priceHigh = Number(data?.price?.high);
+    const localPrice = Number(data?.price_local);
+
+    // Prix reçu de RepsAPI en CNY.
+    const priceCny = Number.isFinite(localPrice) && localPrice > 0
+      ? localPrice
+      : Number.isFinite(priceLow) && priceLow > 0
+        ? priceLow
+        : Number.isFinite(priceHigh) && priceHigh > 0
+          ? priceHigh
+          : null;
+
+    let priceEur = null;
+    let exchangeRate = null;
+
+    if (priceCny !== null) {
+      exchangeRate = await getCnyToEurRate();
+      priceEur = Math.round(priceCny * exchangeRate * 100) / 100;
+    }
 
     res.json({
-      success:true,
-      price:priceEur,
-      price_eur:priceEur,
-      price_currency:"EUR",
-      original_price_low:data?.price?.low ?? null,
-      original_price_high:data?.price?.high ?? null,
-      weight_g:weight,
-      weight_source:weightSource,
-      raw:data
+      success: true,
+
+      // Compatibilité avec l'app.js : "price" est maintenant en euros.
+      price: priceEur,
+      price_eur: priceEur,
+      price_cny: priceCny,
+
+      price_currency: "EUR",
+      original_currency: "CNY",
+
+      exchange_rate: exchangeRate,
+      exchange_rate_source: exchangeRate === null ? "" : "Frankfurter",
+
+      weight_g: weight,
+      weight_source: weightSource,
+
+      raw: data
     });
   } catch (error) {
-    console.error("Erreur conversion prix :",error);
-    res.status(502).json({error:error.message || "Impossible de récupérer le prix ou le poids."});
+    console.error("Erreur conversion prix :", error);
+
+    res.status(502).json({
+      error: error.message ||
+        "Impossible de récupérer le prix ou le taux de conversion CNY/EUR."
+    });
   }
 });
 
