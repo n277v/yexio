@@ -1491,33 +1491,61 @@ const Yexio = (() => {
         if (cgResults) cgResults.innerHTML = "";
         return;
       }
+      const parseImportedNumber = value => {
+        if (value === null || value === undefined || value === "") return null;
+        const match = String(value).replace(/\\s/g, "").match(/[0-9]+(?:[.,][0-9]+)?/);
+        if (!match) return null;
+        const number = Number(match[0].replace(",", "."));
+        return Number.isFinite(number) && number > 0 ? number : null;
+      };
       chinaGrailsItems.forEach(item => {
-        item._yexio = {price:null,weight:null,weight_source:"",photos:[],done:false};
+        const importedPhotos = Array.isArray(item.qc_images) ? item.qc_images
+          : Array.isArray(item.photos_qc) ? item.photos_qc
+          : Array.isArray(item.photos) ? item.photos : [];
+        const photos = [...new Set(importedPhotos.filter(url => typeof url === "string" && /^https:\/\//i.test(url)))].slice(0,40);
+        item._yexio = {
+          price: parseImportedNumber(item.price),
+          weight: parseImportedNumber(item.weight_g ?? item.weight),
+          weight_source: item.weight_source || (item.weight_g || item.weight ? "ChinaGrails" : ""),
+          photos,
+          done: false
+        };
       });
       if (cgImportButton) cgImportButton.hidden = true;
       renderChinaGrailsItems();
-      if (cgMessage) cgMessage.textContent = "Recherche du prix, du poids et des photos QC dans RepsAPI…";
+      if (cgMessage) cgMessage.textContent = "Vérification des informations manquantes…";
 
       let completed = 0;
       for (const item of chinaGrailsItems) {
         const weidianUrl = item.product_url || item.source_url || "";
-        if (/^https:\/\/(?:www\.)?weidian\.com\//i.test(weidianUrl)) {
-          const [qcResult,lookupResult] = await Promise.allSettled([
-            api("/api/qc?url=" + encodeURIComponent(weidianUrl)),
-            api("/api/lookup?url=" + encodeURIComponent(weidianUrl))
-          ]);
-          if (qcResult.status === "fulfilled") item._yexio.photos = extractQcPhotoUrls(qcResult.value);
-          if (lookupResult.status === "fulfilled") {
-            const details = extractLookupInfo(lookupResult.value);
-            item._yexio.price = details.price;
-            item._yexio.weight = details.weight;
-            item._yexio.weight_source = details.weight_source || "";
+        const info = item._yexio;
+        if (/^https:\/\/(?:www\\.)?weidian\\.com\\//i.test(weidianUrl) &&
+            (info.price === null || info.weight === null || !info.photos.length)) {
+          const needsQc = !info.photos.length;
+          const needsLookup = info.price === null || info.weight === null;
+          const tasks = [];
+          if (needsQc) tasks.push(api("/api/qc?url=" + encodeURIComponent(weidianUrl)).then(data => ({type:"qc",data})));
+          if (needsLookup) tasks.push(api("/api/lookup?url=" + encodeURIComponent(weidianUrl)).then(data => ({type:"lookup",data})));
+          const results = await Promise.allSettled(tasks);
+          for (const result of results) {
+            if (result.status !== "fulfilled") continue;
+            if (result.value.type === "qc" && !info.photos.length) {
+              info.photos = extractQcPhotoUrls(result.value.data);
+            }
+            if (result.value.type === "lookup") {
+              const details = extractLookupInfo(result.value.data);
+              if (info.price === null) info.price = details.price;
+              if (info.weight === null) {
+                info.weight = details.weight;
+                if (details.weight_source) info.weight_source = details.weight_source;
+              }
+            }
           }
         }
-        item._yexio.done = true;
+        info.done = true;
         completed++;
         renderChinaGrailsItems();
-        if (cgMessage) cgMessage.textContent = "Analyse RepsAPI… " + completed + "/" + chinaGrailsItems.length + " article(s).";
+        if (cgMessage) cgMessage.textContent = "Vérification… " + completed + "/" + chinaGrailsItems.length + " article(s).";
       }
       if (cgMessage) cgMessage.textContent = chinaGrailsItems.length + " article(s) analysé(s). Coche ceux que tu veux ajouter.";
       if (cgImportButton) cgImportButton.hidden = false;
