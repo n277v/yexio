@@ -861,28 +861,37 @@ const Yexio = (() => {
     const found = new Set();
     const seen = new Set();
 
-    function visit(value, depth = 0, imageContext = false) {
-      if (!value || depth > 9) return;
+    function visit(value, depth = 0) {
+      if (!value || depth > 7) return;
       if (typeof value === "string") {
-        const isImageUrl = /^https?:\/\//i.test(value) &&
-          (imageContext || /\.(jpg|jpeg|png|webp|gif)(?:[?#].*)?$/i.test(value));
-        if (isImageUrl) found.add(value);
+        if (/^https?:\/\/.+\.(jpg|jpeg|png|webp)(\?.*)?$/i.test(value)) {
+          found.add(value);
+        }
         return;
       }
       if (typeof value !== "object" || seen.has(value)) return;
       seen.add(value);
+
       if (Array.isArray(value)) {
-        value.forEach(v => visit(v, depth + 1, imageContext));
+        value.forEach(v => visit(v,depth + 1));
         return;
       }
-      for (const [key, child] of Object.entries(value)) {
-        const keyIsImage = /image|photo|picture|img|thumbnail|qc/i.test(key);
-        visit(child, depth + 1, imageContext || keyIsImage);
+
+      for (const [key,v] of Object.entries(value)) {
+        if (typeof v === "string" &&
+          /image|photo|picture|img|url/i.test(key) &&
+          /^https?:\/\//i.test(v)) {
+          found.add(v);
+        } else {
+          visit(v,depth + 1);
+        }
       }
     }
+
     visit(data);
     return [...found];
   }
+
   // La route /api/lookup renvoie les prix et le poids.
   function extractLookupInfo(data) {
     const toNumber = value => {
@@ -1437,27 +1446,7 @@ const Yexio = (() => {
       try { await navigator.clipboard.writeText(code); if (cgMessage) cgMessage.textContent = "Nouvel outil copie. Remplace le code de ton favori Chrome par celui-ci."; }
       catch { if (cgMessage) cgMessage.textContent = "La copie automatique est bloquee par Chrome. Reessaie."; }
     });
-    const renderChinaGrailsItems = () => {
-      if (!cgResults) return;
-      cgResults.innerHTML = chinaGrailsItems.map((item,index) => {
-        const info = item._yexio || {};
-        const price = info.price !== null && info.price !== undefined ? Number(info.price).toFixed(2).replace(".", ",") + " €" : "Prix indisponible";
-        const weight = info.weight !== null && info.weight !== undefined ? Math.round(Number(info.weight)) + " g" : "Poids indisponible";
-        const photos = Array.isArray(info.photos) ? info.photos : [];
-        return `
-          <label class="cg-item">
-            <input type="checkbox" data-cg-index="${index}" checked>
-            <span class="cg-item-info">
-              <b>${esc(item.title)}</b>
-              <small>Prix : ${esc(price)} · Poids : ${esc(weight)}</small>
-              <small>${photos.length ? photos.length + " photo(s) QC trouvée(s)" : "Aucune photo QC dans la base"}</small>
-              ${photos.length ? `<span class="cg-qc-thumbs">${photos.slice(0,4).map(url => `<img src="${esc(url)}" alt="Photo QC" loading="lazy" style="width:68px;height:68px;object-fit:cover;border-radius:8px;margin:5px 5px 0 0">`).join("")}</span>` : ""}
-            </span>
-          </label>`;
-      }).join("");
-    };
-
-    const showChinaGrailsItems = async items => {
+    const showChinaGrailsItems = items => {
       chinaGrailsItems = Array.isArray(items) ? items.filter(item => item && item.title) : [];
       if (!chinaGrailsItems.length) {
         if (cgMessage) cgMessage.textContent = "Aucun article exploitable trouvé. Vérifie les données copiées depuis ChinaGrails.";
@@ -1465,37 +1454,15 @@ const Yexio = (() => {
         if (cgResults) cgResults.innerHTML = "";
         return;
       }
-      chinaGrailsItems.forEach(item => { item._yexio = {price:null,weight:null,weight_source:"",photos:[]}; });
-      if (cgImportButton) cgImportButton.hidden = true;
-      renderChinaGrailsItems();
-      if (cgMessage) cgMessage.textContent = "Recherche dans la base QC : prix, poids et photos. Les articles sont traités un par un…";
-
-      let completed = 0;
-      for (const item of chinaGrailsItems) {
-        const url = item.product_url || item.source_url || "";
-        if (/^https://(?:www\.)?weidian\.com\//i.test(url)) {
-          const qcResult = await Promise.allSettled([
-            api("/api/qc?url=" + encodeURIComponent(url)),
-            api("/api/lookup?url=" + encodeURIComponent(url))
-          ]);
-          if (qcResult[0].status === "fulfilled") {
-            item._yexio.photos = extractPhotoUrls(qcResult[0].value).slice(0,30);
-          }
-          if (qcResult[1].status === "fulfilled") {
-            const details = extractLookupInfo(qcResult[1].value);
-            item._yexio.price = details.price;
-            item._yexio.weight = details.weight;
-            item._yexio.weight_source = details.weight_source || "";
-          }
-        }
-        completed++;
-        renderChinaGrailsItems();
-        if (cgMessage) cgMessage.textContent = "Recherche des données QC… " + completed + "/" + chinaGrailsItems.length + " article(s).";
-      }
-      if (cgMessage) cgMessage.textContent = chinaGrailsItems.length + " article(s) analysé(s). Coche ceux que tu veux ajouter.";
+      cgResults.innerHTML = chinaGrailsItems.map((item,index) => `
+        <label class="cg-item">
+          <input type="checkbox" data-cg-index="${index}" checked>
+          ${item.image ? `<img src="${esc(item.image)}" alt="" loading="lazy">` : '<span class="cg-no-image">Pas de photo</span>'}
+          <span><b>${esc(item.title)}</b><small>${esc(item.price || "Prix non disponible")}</small></span>
+        </label>`).join("");
+      if (cgMessage) cgMessage.textContent = chinaGrailsItems.length + " article(s) trouvé(s). Coche ceux que tu veux ajouter.";
       if (cgImportButton) cgImportButton.hidden = false;
     };
-
     cgPasteButton?.addEventListener("click", () => {
       try {
         const parsed = JSON.parse(cgPasteData?.value || "[]");
@@ -1513,45 +1480,49 @@ const Yexio = (() => {
       if (cgResults) cgResults.innerHTML = "";
       if (cgImportButton) cgImportButton.hidden = true;
       try {
-        const result = await api("/api/admin/chinagrails/preview", {method:"POST", body:JSON.stringify({url})});
-        await showChinaGrailsItems(result.items || []);
+        const result = await api("/api/admin/chinagrails/preview", {method:"POST",body:JSON.stringify({url})});
+        showChinaGrailsItems(result.items);
+        if (!result.items?.length && cgMessage) cgMessage.textContent = result.message || "Aucun article détecté. Utilise la méthode de copie depuis Chrome ci-dessous.";
       } catch (error) {
-        if (cgMessage) cgMessage.textContent = error.message;
-      } finally {
-        button.disabled = false;
-      }
+        if (cgMessage) cgMessage.textContent = "Impossible de lire cette boutique : " + error.message;
+      } finally { button.disabled = false; }
     });
-
     cgImportButton?.addEventListener("click", async () => {
       const selected = [...(cgResults?.querySelectorAll("[data-cg-index]:checked") || [])].map(input => chinaGrailsItems[Number(input.dataset.cgIndex)]).filter(Boolean);
       if (!selected.length) { if (cgMessage) cgMessage.textContent = "Sélectionne au moins un article."; return; }
       const sellerName = document.getElementById("cg-seller-name")?.value.trim() || "";
       if (!sellerName) { if (cgMessage) cgMessage.textContent = "Indique le nom du vendeur avant l’ajout."; document.getElementById("cg-seller-name")?.focus(); return; }
       cgImportButton.disabled = true;
-      let added = 0, failed = 0, noWeidian = 0;
-      if (cgMessage) cgMessage.textContent = "Enregistrement des articles et des données QC…";
+      let added = 0, failed = 0, noWeidian = 0, qcFound = 0;
+      if (cgMessage) cgMessage.textContent = "Recherche des photos QC, du prix et du poids…";
       for (const item of selected) {
         const weidianUrl = item.product_url || item.source_url || "";
-        if (!/^https://(?:www\.)?weidian\.com\//i.test(weidianUrl)) { failed++; noWeidian++; continue; }
-        const info = item._yexio || {};
+        if (!/^https:\/\/(?:www\.)?weidian\.com\//i.test(weidianUrl)) { failed++; noWeidian++; continue; }
+        const results = await Promise.allSettled([
+          api("/api/qc?url=" + encodeURIComponent(weidianUrl)),
+          api("/api/lookup?url=" + encodeURIComponent(weidianUrl))
+        ]);
+        const photos = results[0].status === "fulfilled" ? extractPhotoUrls(results[0].value).slice(0,30) : [];
+        const details = results[1].status === "fulfilled" ? extractLookupInfo(results[1].value) : {price:null,weight:null,weight_source:""};
         try {
           await api("/api/products", {method:"POST",body:JSON.stringify({
             title:item.title, category:item.category || "Autre", seller:sellerName, product_url:weidianUrl,
-            image:info.photos?.[0] || "", description:"", qc_images:info.photos || [], sizes:"", colors:"",
-            price:info.price !== null && info.price !== undefined ? String(info.price) + " €" : "",
-            weight_g:info.weight, weight_source:info.weight_source || ""
+            image:photos[0] || item.image || "", description:"", qc_images:photos, sizes:"", colors:"",
+            price:details.price !== null ? String(details.price) + " €" : (item.price || ""),
+            weight_g:details.weight, weight_source:details.weight_source || ""
           })});
-          added++;
+          added++; if (photos.length || details.price !== null || details.weight !== null) qcFound++;
         } catch (error) { failed++; }
       }
       let message = added + " article(s) ajouté(s) pour le vendeur « " + sellerName + " ».";
+      if (qcFound) message += " Données QC récupérées pour " + qcFound + " article(s).";
       if (noWeidian) message += " " + noWeidian + " ignoré(s) : véritable lien Weidian introuvable.";
       if (failed > noWeidian) message += " " + (failed - noWeidian) + " doublon(s) ou erreur(s).";
       if (cgMessage) cgMessage.textContent = message;
       cgImportButton.disabled = false;
       await loadProducts();
     });
-
+  
     const productForm = document.getElementById("product-form");
 
     if (productForm) {
