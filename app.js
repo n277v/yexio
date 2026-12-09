@@ -864,8 +864,8 @@ const Yexio = (() => {
     function visit(value, depth = 0, imageContext = false) {
       if (!value || depth > 9) return;
       if (typeof value === "string") {
-        const isImageUrl = /^https?:\\/\\//i.test(value) &&
-          (imageContext || /\\.(jpg|jpeg|png|webp|gif)(?:[?#].*)?$/i.test(value));
+        const isImageUrl = /^https?:\/\//i.test(value) &&
+          (imageContext || /\.(jpg|jpeg|png|webp|gif)(?:[?#].*)?$/i.test(value));
         if (isImageUrl) found.add(value);
         return;
       }
@@ -1502,7 +1502,7 @@ const Yexio = (() => {
             price:item.price || "",
             weight_g:details.weight, weight_source:details.weight_source || ""
           })});
-          added++; if (photos.length || details.price !== null || details.weight !== null) qcFound++;
+          added++; if (photos.length || details.weight !== null) qcFound++;
         } catch (error) { failed++; }
       }
       let message = added + " article(s) ajouté(s) pour le vendeur « " + sellerName + " ».";
