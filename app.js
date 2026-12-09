@@ -689,6 +689,7 @@ const Yexio = (() => {
             <p><b>Agent sélectionné :</b> ${esc(selectedAgent()?.name || p.agent || "—")}</p>
             ${p.seller ? `<p class="product-seller"><b>Vendeur :</b> <a href="catalogue.html?vendeur=${encodeURIComponent(p.seller)}">${esc(p.seller)}</a> <span class="muted">· Voir tous ses articles</span></p>` : ""}
             ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Ouvrir le lien d'achat ↗</a>` : ""}
+            <p class="muted">Pour voir le lien chez ton agent, rends-toi sur le <a href="https://discord.gg/KSgs4JxFdA" target="_blank" rel="noopener noreferrer">serveur Discord YEXIO</a>.</p>
             <button class="btn btn-secondary" type="button" id="share-product">Partager cet article ↗</button>
             <p id="share-product-message" class="muted" aria-live="polite"></p>
           </div>
@@ -1487,26 +1488,41 @@ const Yexio = (() => {
       } finally { button.disabled = false; }
     });
     cgImportButton?.addEventListener("click", async () => {
-      const selected = [...(cgResults?.querySelectorAll("[data-cg-index]:checked") || [])]
-        .map(input => chinaGrailsItems[Number(input.dataset.cgIndex)]).filter(Boolean);
+      const selected = [...(cgResults?.querySelectorAll("[data-cg-index]:checked") || [])].map(input => chinaGrailsItems[Number(input.dataset.cgIndex)]).filter(Boolean);
       if (!selected.length) { if (cgMessage) cgMessage.textContent = "Sélectionne au moins un article."; return; }
+      const sellerName = document.getElementById("cg-seller-name")?.value.trim() || "";
+      if (!sellerName) { if (cgMessage) cgMessage.textContent = "Indique le nom du vendeur avant l’ajout."; document.getElementById("cg-seller-name")?.focus(); return; }
       cgImportButton.disabled = true;
-      let added = 0, failed = 0;
+      let added = 0, failed = 0, noWeidian = 0, qcFound = 0;
+      if (cgMessage) cgMessage.textContent = "Recherche des photos QC, du prix et du poids…";
       for (const item of selected) {
+        const weidianUrl = item.product_url || item.source_url || "";
+        if (!/^https:\/\/(?:www\.)?weidian\.com\//i.test(weidianUrl)) { failed++; noWeidian++; continue; }
+        const results = await Promise.allSettled([
+          api("/api/qc?url=" + encodeURIComponent(weidianUrl)),
+          api("/api/lookup?url=" + encodeURIComponent(weidianUrl))
+        ]);
+        const photos = results[0].status === "fulfilled" ? extractPhotoUrls(results[0].value).slice(0,30) : [];
+        const details = results[1].status === "fulfilled" ? extractLookupInfo(results[1].value) : {price:null,weight:null,weight_source:""};
         try {
           await api("/api/products", {method:"POST",body:JSON.stringify({
-            title:item.title, category:item.category || "Autre", seller:item.seller || "ChinaGrails",
-            product_url:item.product_url || item.source_url, image:item.image || "",
-            description:"", qc_images:[], sizes:"", colors:"", price:item.price || ""
+            title:item.title, category:item.category || "Autre", seller:sellerName, product_url:weidianUrl,
+            image:photos[0] || item.image || "", description:"", qc_images:photos, sizes:"", colors:"",
+            price:details.price !== null ? String(details.price) + " €" : (item.price || ""),
+            weight_g:details.weight, weight_source:details.weight_source || ""
           })});
-          added++;
+          added++; if (photos.length || details.price !== null || details.weight !== null) qcFound++;
         } catch (error) { failed++; }
       }
-      if (cgMessage) cgMessage.textContent = added + " article(s) ajouté(s) au catalogue" + (failed ? " · " + failed + " ignoré(s) (doublon ou erreur)." : ".") + " Les nouveaux articles sont également envoyés sur Discord si la publication automatique est configurée.";
+      let message = added + " article(s) ajouté(s) pour le vendeur « " + sellerName + " ».";
+      if (qcFound) message += " Données QC récupérées pour " + qcFound + " article(s).";
+      if (noWeidian) message += " " + noWeidian + " ignoré(s) : véritable lien Weidian introuvable.";
+      if (failed > noWeidian) message += " " + (failed - noWeidian) + " doublon(s) ou erreur(s).";
+      if (cgMessage) cgMessage.textContent = message;
       cgImportButton.disabled = false;
       await loadProducts();
     });
-
+  
     const productForm = document.getElementById("product-form");
 
     if (productForm) {
