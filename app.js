@@ -1442,7 +1442,129 @@ const Yexio = (() => {
     const cgPasteButton = document.getElementById("cg-load-pasted");
     const cgPasteData = document.getElementById("cg-pasted-data");
     document.getElementById("cg-copy-bookmarklet")?.addEventListener("click", async () => {
-      const code = `javascript:(async()=>{const links=[...document.querySelectorAll('a[href*="/fr/item/"]')];const urls=[...new Set(links.map(a=>a.href))].slice(0,100);if(!urls.length){alert("Aucun article detecte sur cette page.");return;}const items=[];const num=s=>{const m=String(s||"").replace(/\\u00a0/g," ").match(/\\d+(?:[.,]\\d+)?/);return m?Number(m[0].replace(",",".")):null};const walk=(o,out,depth=0)=>{if(!o||typeof o!=="object"||depth>7)return;if(Array.isArray(o)){for(const x of o)walk(x,out,depth+1);return;}for(const [k,v] of Object.entries(o)){if(/price|amount|yuan|weight|gram|mass/i.test(k)&&typeof v==="string"||/price|amount|yuan|weight|gram|mass/i.test(k)&&typeof v==="number")out.push({key:k,value:v});if(v&&typeof v==="object")walk(v,out,depth+1)}};for(const url of urls){try{const res=await fetch(url,{credentials:"include"});if(!res.ok)continue;const html=await res.text();const doc=new DOMParser().parseFromString(html,"text/html");const title=doc.querySelector("h1")?.textContent?.trim()||doc.querySelector('meta[property="og:title"]')?.content||"";const source=[...doc.querySelectorAll("a[href]")].find(a=>/weidian\\.com/i.test(a.href));let price=null,currency="",weight=null;const meta=doc.querySelector('meta[property="product:price:amount"],meta[itemprop="price"]');if(meta){price=num(meta.content||meta.getAttribute("content"));currency=doc.querySelector('meta[property="product:price:currency"]')?.content||"";}const priceNodes=[...doc.querySelectorAll('[class*="price" i],[id*="price" i],[data-price]')].slice(0,30);for(const el of priceNodes){const t=(el.getAttribute("content")||el.getAttribute("data-price")||el.textContent||"").trim();const m=t.match(/(?:[$€¥￥]\\s*\\d+(?:[.,]\\d+)?|\\d+(?:[.,]\\d+)?\\s*[$€¥￥])/);if(m){price=num(m[0]);currency=(m[0].match(/[$€¥￥]/)||[])[0]||currency;if(price>0)break;}}if(!price){const body=doc.body?.innerText||"";const m=body.match(/(?:价格|price|prix)[^\\n]{0,50}(?:[$€¥￥]\\s*\\d+(?:[.,]\\d+)?|\\d+(?:[.,]\\d+)?\\s*[$€¥￥])/i);if(m){const v=m[0].match(/(?:[$€¥￥]\\s*\\d+(?:[.,]\\d+)?|\\d+(?:[.,]\\d+)?\\s*[$€¥￥])/);if(v){price=num(v[0]);currency=(v[0].match(/[$€¥￥]/)||[])[0]||"";}}}const structured=[];for(const el of doc.querySelectorAll('script[type="application/ld+json"],script#__NEXT_DATA__,script[type="application/json"]')){try{walk(JSON.parse(el.textContent),structured)}catch{}}if(!price){const p=structured.find(x=>/price|amount/i.test(x.key)&&num(x.value)>0);if(p){price=num(p.value);currency=String(p.value).match(/[$€¥￥]/)?.[0]||currency;}}const weightNodes=[...doc.querySelectorAll('[class*="weight" i],[id*="weight" i],[data-weight]')].slice(0,20);for(const el of weightNodes){const t=(el.getAttribute("data-weight")||el.textContent||"").trim();const m=t.match(/(?:重量|weight|poids)[^\\d]{0,20}(\\d+(?:[.,]\\d+)?)\\s*(?:g|克|gram(?:s|mes)?)/i)||t.match(/(\\d+(?:[.,]\\d+)?)\\s*(?:g|克|gram(?:s|mes)?)/i);if(m){weight=num(m[1]);if(weight>0)break;}}if(!weight){const structuredWeight=structured.find(x=>/weight|gram|mass/i.test(x.key)&&num(x.value)>0);if(structuredWeight)weight=num(structuredWeight.value);}const qc=[];const headings=[...doc.querySelectorAll("h1,h2,h3,h4,div,span")].filter(el=>/\\bQC\\b|质检|验货/i.test((el.textContent||"").trim())&&(el.textContent||"").trim().length<80);for(const h of headings.slice(0,5)){let p=h;for(let i=0;i<4&&p;i++,p=p.parentElement){for(const img of p.querySelectorAll("img")){const u=img.currentSrc||img.src||img.dataset.src;if(u&&/^https:/i.test(u))qc.push(u);}}}const uniqueQc=[...new Set(qc)].filter(u=>!/(logo|avatar|icon)/i.test(u)).slice(0,40);if(title)items.push({title,product_url:source?.href||"",source_url:source?.href||"",price:price>0?price:null,price_currency:currency,weight_g:weight>0?weight:null,weight_source:weight>0?"ChinaGrails": "",qc_images:uniqueQc,category:"Autre"});}catch(e){}}if(!items.length){alert("Aucun article lisible. Essaie d ouvrir la boutique et attends son chargement.");return;}const json=JSON.stringify(items);try{await navigator.clipboard.writeText(json);alert(items.length+" article(s) copies avec prix, poids et photos QC disponibles. Retourne sur YEXIO.");}catch(e){prompt("Copie ces donnees puis colle-les dans YEXIO :",json);}})();`;
+      const code = String.raw\`javascript:(async()=>{
+const links=[...document.querySelectorAll('a[href*="/fr/item/"]')];
+const urls=[...new Set(links.map(a=>a.href))].slice(0,100);
+if(!urls.length){alert("Aucun article detecte sur cette page.");return;}
+const items=[];
+const number=value=>{
+  const match=String(value??"").replace(/\\u00a0/g," ").match(/\\d+(?:[.,]\\d+)?/);
+  if(!match)return null;
+  const n=Number(match[0].replace(",","."));
+  return Number.isFinite(n)&&n>0?n:null;
+};
+const currencySymbol=value=>{
+  const v=String(value||"").toUpperCase();
+  if(v==="EUR"||v==="€")return "€";
+  if(v==="USD"||v==="$")return "$";
+  if(v==="CNY"||v==="RMB"||v==="¥"||v==="￥")return "¥";
+  return "";
+};
+const parsePriceText=text=>{
+  const match=String(text||"").match(/(?:€|\\$|¥|￥)\\s*\\d+(?:[.,]\\d+)?|\\d+(?:[.,]\\d+)?\\s*(?:€|\\$|¥|￥)/);
+  if(!match)return null;
+  const value=number(match[0]);
+  const symbol=(match[0].match(/€|\\$|¥|￥/)||[])[0]||"";
+  return value?{value,currency:currencySymbol(symbol)}:null;
+};
+const findStructured=(root,fn)=>{
+  const found=[];
+  const visit=(value,depth=0)=>{
+    if(!value||typeof value!=="object"||depth>8)return;
+    if(Array.isArray(value)){for(const entry of value)visit(entry,depth+1);return;}
+    if(fn(value))found.push(value);
+    for(const child of Object.values(value))if(child&&typeof child==="object")visit(child,depth+1);
+  };
+  visit(root);return found;
+};
+for(const url of urls){
+ try{
+  const response=await fetch(url,{credentials:"include"});
+  if(!response.ok)continue;
+  const html=await response.text();
+  const doc=new DOMParser().parseFromString(html,"text/html");
+  const title=doc.querySelector("h1")?.textContent?.trim()||doc.querySelector('meta[property="og:title"]')?.content||"";
+  const source=[...doc.querySelectorAll("a[href]")].find(a=>/weidian\\.com/i.test(a.href));
+  const body=doc.body?.innerText||"";
+  let price=null,currency="";
+  const metaAmount=doc.querySelector('meta[property="product:price:amount"],meta[itemprop="price"]')?.content;
+  const metaCurrency=currencySymbol(doc.querySelector('meta[property="product:price:currency"],meta[itemprop="priceCurrency"]')?.content);
+  if(metaAmount&&metaCurrency){price=number(metaAmount);currency=metaCurrency;}
+  if(!price){
+    const labelled=body.match(/(?:prix|price|价格)\\s*[:：]?\\s*(?:€|\\$|¥|￥)?\\s*\\d+(?:[.,]\\d+)?\\s*(?:€|\\$|¥|￥)?/i);
+    if(labelled){
+      const parsed=parsePriceText(labelled[0]);
+      if(parsed){price=parsed.value;currency=parsed.currency;}
+    }
+  }
+  if(!price){
+    for(const node of doc.querySelectorAll('[class*="price" i],[id*="price" i],[data-price]')){
+      const text=node.getAttribute("content")||node.getAttribute("data-price")||node.textContent||"";
+      const parsed=parsePriceText(text);
+      if(parsed){price=parsed.value;currency=parsed.currency;break;}
+    }
+  }
+  const structured=[];
+  for(const script of doc.querySelectorAll('script[type="application/ld+json"],script#__NEXT_DATA__,script[type="application/json"]')){
+    try{structured.push(JSON.parse(script.textContent));}catch{}
+  }
+  if(!price){
+    const products=structured.flatMap(root=>findStructured(root,obj=>{
+      const type=Array.isArray(obj["@type"])?obj["@type"].join(" "):String(obj["@type"]||"");
+      return /Product/i.test(type)&&obj.offers;
+    }));
+    for(const product of products){
+      const offers=Array.isArray(product.offers)?product.offers:[product.offers];
+      for(const offer of offers){
+        const c=currencySymbol(offer?.priceCurrency);
+        const p=number(offer?.price);
+        if(p&&c){price=p;currency=c;break;}
+      }
+      if(price)break;
+    }
+  }
+  let weight=null;
+  const labelledWeight=body.match(/(?:poids|weight|重量)\\s*[:：]?\\s*(\\d+(?:[.,]\\d+)?)\\s*(g|克|grams?|grammes?)\\b?/i);
+  if(labelledWeight)weight=number(labelledWeight[1]);
+  if(!weight){
+    for(const node of doc.querySelectorAll('[class*="weight" i],[id*="weight" i],[data-weight]')){
+      const text=(node.getAttribute("data-weight")||node.textContent||"").trim();
+      const match=text.match(/(?:poids|weight|重量)\\s*[:：]?\\s*(\\d+(?:[.,]\\d+)?)\\s*(g|克|grams?|grammes?)/i);
+      if(match){weight=number(match[1]);if(weight)break;}
+    }
+  }
+  if(!weight){
+    const products=structured.flatMap(root=>findStructured(root,obj=>{
+      const type=Array.isArray(obj["@type"])?obj["@type"].join(" "):String(obj["@type"]||"");
+      return /Product/i.test(type)&&obj.weight;
+    }));
+    for(const product of products){
+      const w=product.weight;
+      const unit=String(w?.unitCode||w?.unitText||"").toUpperCase();
+      const val=number(typeof w==="object"?(w.value??w.amount):w);
+      if(val&&(/GRM|GRAM|\\bG\\b/.test(unit))){weight=val;break;}
+    }
+  }
+  const qc=[];
+  const headings=[...doc.querySelectorAll("h1,h2,h3,h4,div,span")].filter(el=>/\\bQC\\b|质检|验货/i.test((el.textContent||"").trim())&&(el.textContent||"").trim().length<80);
+  for(const heading of headings.slice(0,5)){
+    let parent=heading;
+    for(let i=0;i<4&&parent;i++,parent=parent.parentElement){
+      for(const img of parent.querySelectorAll("img")){
+        const imageUrl=img.currentSrc||img.src||img.dataset.src;
+        if(imageUrl&&/^https:/i.test(imageUrl))qc.push(imageUrl);
+      }
+    }
+  }
+  const qcImages=[...new Set(qc)].filter(imageUrl=>!/(logo|avatar|icon)/i.test(imageUrl)).slice(0,40);
+  if(title)items.push({title,product_url:source?.href||"",source_url:source?.href||"",price,price_currency:currency,weight_g:weight,weight_source:weight?"ChinaGrails":"",qc_images:qcImages,category:"Autre"});
+ }catch(error){}
+}
+if(!items.length){alert("Aucun article lisible. Essaie d ouvrir la boutique et attends son chargement.");return;}
+const json=JSON.stringify(items);
+try{await navigator.clipboard.writeText(json);alert(items.length+" article(s) copies. Les prix et poids non confirmes restent vides.");}
+catch(error){prompt("Copie ces donnees puis colle-les dans YEXIO :",json);}
+})();\`;
       try { await navigator.clipboard.writeText(code); if (cgMessage) cgMessage.textContent = "Nouvel outil copie. Remplace le code de ton favori Chrome par celui-ci."; }
       catch { if (cgMessage) cgMessage.textContent = "La copie automatique est bloquee par Chrome. Reessaie."; }
     });
