@@ -1497,13 +1497,6 @@ for(const url of urls){
       if(parsed){price=parsed.value;currency=parsed.currency;}
     }
   }
-  if(!price){
-    for(const node of doc.querySelectorAll('[class*="price" i],[id*="price" i],[data-price]')){
-      const text=node.getAttribute("content")||node.getAttribute("data-price")||node.textContent||"";
-      const parsed=parsePriceText(text);
-      if(parsed){price=parsed.value;currency=parsed.currency;break;}
-    }
-  }
   const structured=[];
   for(const script of doc.querySelectorAll('script[type="application/ld+json"],script#__NEXT_DATA__,script[type="application/json"]')){
     try{structured.push(JSON.parse(script.textContent));}catch{}
@@ -1526,13 +1519,6 @@ for(const url of urls){
   let weight=null;
   const labelledWeight=body.match(/(?:poids|weight|重量)\s*[:：]?\s*(\d+(?:[.,]\d+)?)\s*(g|克|grams?|grammes?)(?:\b|$)/i);
   if(labelledWeight)weight=number(labelledWeight[1]);
-  if(!weight){
-    for(const node of doc.querySelectorAll('[class*="weight" i],[id*="weight" i],[data-weight]')){
-      const text=(node.getAttribute("data-weight")||node.textContent||"").trim();
-      const match=text.match(/(?:poids|weight|重量)\s*[:：]?\s*(\d+(?:[.,]\d+)?)\s*(g|克|grams?|grammes?)/i);
-      if(match){weight=number(match[1]);if(weight)break;}
-    }
-  }
   if(!weight){
     const products=structured.flatMap(root=>findStructured(root,obj=>{
       const type=Array.isArray(obj["@type"])?obj["@type"].join(" "):String(obj["@type"]||"");
@@ -1587,7 +1573,7 @@ catch(error){prompt("Copie ces donnees puis colle-les dans YEXIO :",json);}
       cgResults.innerHTML = chinaGrailsItems.map((item,index) => {
         const info = item._yexio || {};
         const price = info.price !== null && info.price !== undefined
-          ? Number(info.price).toFixed(2).replace(".", ",") + " " + (info.currency || "€")
+          ? Number(info.price).toFixed(2).replace(".", ",") + (info.currency ? " " + info.currency : "")
           : (info.done ? "Prix indisponible" : "Recherche du prix…");
         const weight = info.weight !== null && info.weight !== undefined
           ? Math.round(Number(info.weight)) + " g"
@@ -1627,7 +1613,7 @@ catch(error){prompt("Copie ces donnees puis colle-les dans YEXIO :",json);}
         const photos = [...new Set(importedPhotos.filter(url => typeof url === "string" && /^https:\/\//i.test(url)))].slice(0,40);
         item._yexio = {
           price: parseImportedNumber(item.price),
-          currency: item.price_currency || "€",
+          currency: item.price_currency || "",
           weight: parseImportedNumber(item.weight_g ?? item.weight),
           weight_source: item.weight_source || (item.weight_g || item.weight ? "ChinaGrails" : ""),
           photos,
@@ -1699,7 +1685,7 @@ catch(error){prompt("Copie ces donnees puis colle-les dans YEXIO :",json);}
           await api("/api/products", {method:"POST",body:JSON.stringify({
             title:item.title, category:item.category || "Autre", seller:sellerName, product_url:weidianUrl,
             image:info.photos?.[0] || "", description:"", qc_images:info.photos || [], sizes:"", colors:"",
-            price:info.price !== null && info.price !== undefined ? String(info.price) + " " + (info.currency || "€") : "",
+            price:info.price !== null && info.price !== undefined ? String(info.price) + (info.currency ? " " + info.currency : "") : "",
             weight_g:info.weight, weight_source:info.weight_source || ""
           })});
           added++;
