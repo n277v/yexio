@@ -1442,13 +1442,13 @@ const Yexio = (() => {
     const cgPasteButton = document.getElementById("cg-load-pasted");
     const cgPasteData = document.getElementById("cg-pasted-data");
     document.getElementById("cg-copy-bookmarklet")?.addEventListener("click", async () => {
-      const code = String.raw\`javascript:(async()=>{
+      const code = String.raw`javascript:(async()=>{
 const links=[...document.querySelectorAll('a[href*="/fr/item/"]')];
 const urls=[...new Set(links.map(a=>a.href))].slice(0,100);
 if(!urls.length){alert("Aucun article detecte sur cette page.");return;}
 const items=[];
 const number=value=>{
-  const match=String(value??"").replace(/\\u00a0/g," ").match(/\\d+(?:[.,]\\d+)?/);
+  const match=String(value??"").replace(/\u00a0/g," ").match(/\d+(?:[.,]\d+)?/);
   if(!match)return null;
   const n=Number(match[0].replace(",","."));
   return Number.isFinite(n)&&n>0?n:null;
@@ -1461,10 +1461,10 @@ const currencySymbol=value=>{
   return "";
 };
 const parsePriceText=text=>{
-  const match=String(text||"").match(/(?:€|\\$|¥|￥)\\s*\\d+(?:[.,]\\d+)?|\\d+(?:[.,]\\d+)?\\s*(?:€|\\$|¥|￥)/);
+  const match=String(text||"").match(/(?:€|\$|¥|￥)\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*(?:€|\$|¥|￥)/);
   if(!match)return null;
   const value=number(match[0]);
-  const symbol=(match[0].match(/€|\\$|¥|￥/)||[])[0]||"";
+  const symbol=(match[0].match(/€|\$|¥|￥/)||[])[0]||"";
   return value?{value,currency:currencySymbol(symbol)}:null;
 };
 const findStructured=(root,fn)=>{
@@ -1484,14 +1484,14 @@ for(const url of urls){
   const html=await response.text();
   const doc=new DOMParser().parseFromString(html,"text/html");
   const title=doc.querySelector("h1")?.textContent?.trim()||doc.querySelector('meta[property="og:title"]')?.content||"";
-  const source=[...doc.querySelectorAll("a[href]")].find(a=>/weidian\\.com/i.test(a.href));
+  const source=[...doc.querySelectorAll("a[href]")].find(a=>/weidian\.com/i.test(a.href));
   const body=doc.body?.innerText||"";
   let price=null,currency="";
   const metaAmount=doc.querySelector('meta[property="product:price:amount"],meta[itemprop="price"]')?.content;
   const metaCurrency=currencySymbol(doc.querySelector('meta[property="product:price:currency"],meta[itemprop="priceCurrency"]')?.content);
   if(metaAmount&&metaCurrency){price=number(metaAmount);currency=metaCurrency;}
   if(!price){
-    const labelled=body.match(/(?:prix|price|价格)\\s*[:：]?\\s*(?:€|\\$|¥|￥)?\\s*\\d+(?:[.,]\\d+)?\\s*(?:€|\\$|¥|￥)?/i);
+    const labelled=body.match(/(?:prix|price|价格)\s*[:：]?\s*(?:€|\$|¥|￥)?\s*\d+(?:[.,]\d+)?\s*(?:€|\$|¥|￥)?/i);
     if(labelled){
       const parsed=parsePriceText(labelled[0]);
       if(parsed){price=parsed.value;currency=parsed.currency;}
@@ -1524,12 +1524,12 @@ for(const url of urls){
     }
   }
   let weight=null;
-  const labelledWeight=body.match(/(?:poids|weight|重量)\\s*[:：]?\\s*(\\d+(?:[.,]\\d+)?)\\s*(g|克|grams?|grammes?)\\b?/i);
+  const labelledWeight=body.match(/(?:poids|weight|重量)\s*[:：]?\s*(\d+(?:[.,]\d+)?)\s*(g|克|grams?|grammes?)(?:\b|$)/i);
   if(labelledWeight)weight=number(labelledWeight[1]);
   if(!weight){
     for(const node of doc.querySelectorAll('[class*="weight" i],[id*="weight" i],[data-weight]')){
       const text=(node.getAttribute("data-weight")||node.textContent||"").trim();
-      const match=text.match(/(?:poids|weight|重量)\\s*[:：]?\\s*(\\d+(?:[.,]\\d+)?)\\s*(g|克|grams?|grammes?)/i);
+      const match=text.match(/(?:poids|weight|重量)\s*[:：]?\s*(\d+(?:[.,]\d+)?)\s*(g|克|grams?|grammes?)/i);
       if(match){weight=number(match[1]);if(weight)break;}
     }
   }
@@ -1542,11 +1542,11 @@ for(const url of urls){
       const w=product.weight;
       const unit=String(w?.unitCode||w?.unitText||"").toUpperCase();
       const val=number(typeof w==="object"?(w.value??w.amount):w);
-      if(val&&(/GRM|GRAM|\\bG\\b/.test(unit))){weight=val;break;}
+      if(val&&(/GRM|GRAM|\bG\b/.test(unit))){weight=val;break;}
     }
   }
   const qc=[];
-  const headings=[...doc.querySelectorAll("h1,h2,h3,h4,div,span")].filter(el=>/\\bQC\\b|质检|验货/i.test((el.textContent||"").trim())&&(el.textContent||"").trim().length<80);
+  const headings=[...doc.querySelectorAll("h1,h2,h3,h4,div,span")].filter(el=>/\bQC\b|质检|验货/i.test((el.textContent||"").trim())&&(el.textContent||"").trim().length<80);
   for(const heading of headings.slice(0,5)){
     let parent=heading;
     for(let i=0;i<4&&parent;i++,parent=parent.parentElement){
@@ -1564,7 +1564,7 @@ if(!items.length){alert("Aucun article lisible. Essaie d ouvrir la boutique et a
 const json=JSON.stringify(items);
 try{await navigator.clipboard.writeText(json);alert(items.length+" article(s) copies. Les prix et poids non confirmes restent vides.");}
 catch(error){prompt("Copie ces donnees puis colle-les dans YEXIO :",json);}
-})();\`;
+})();`;
       try { await navigator.clipboard.writeText(code); if (cgMessage) cgMessage.textContent = "Nouvel outil copie. Remplace le code de ton favori Chrome par celui-ci."; }
       catch { if (cgMessage) cgMessage.textContent = "La copie automatique est bloquee par Chrome. Reessaie."; }
     });
