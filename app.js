@@ -1540,15 +1540,15 @@ for(const url of urls){
     }
     for(const script of doc.querySelectorAll("script"))if(script.textContent)candidates.push(script.textContent);
     candidates.push(html,bodyTextFallback(doc));
-    const normalize=value=>String(value||"").replace(/\\\\\\//g,"/").replace(/&amp;/gi,"&").replace(/\\u0026/gi,"&").replace(/\\x26/gi,"&");
+    const normalize=value=>String(value||"").replace(/\\\//g,"/").replace(/&amp;/gi,"&").replace(/\\u0026/gi,"&").replace(/\\x26/gi,"&");
     for(const raw of candidates){
       const variants=[raw];
       try{variants.push(decodeURIComponent(raw));}catch{}
       for(const variant of variants){
         const text=normalize(variant);
-        const matches=text.match(/(?:https?:)?\\?\\?\/\\?\\?\/(?:www\\?\\?\\.)?weidian\\?\\?\\.com\\?\\?\/[^\\s"'<>\\\\]+/ig)||[];
+        const matches=text.match(/(?:https?:)?\/\/(?:www\.)?weidian\.com\/[^\s"'<>\\]+/ig)||[];
         for(let value of matches){
-          value=value.replace(/^\\?\\?\//,"https://").replace(/\\\\\\//g,"/").replace(/&amp;/gi,"&").replace(/[),;]+$/,"");
+          value=value.replace(/^\/\//,"https://").replace(/\\\//g,"/").replace(/&amp;/gi,"&").replace(/[),;]+$/,"");
           try{
             const parsed=new URL(value.startsWith("//")?"https:"+value:value);
             if((parsed.hostname==="weidian.com"||parsed.hostname.endsWith(".weidian.com"))&&/^https?:$/.test(parsed.protocol)){
