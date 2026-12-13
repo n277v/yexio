@@ -15,7 +15,8 @@ function startDiscordBot(db, supabase) {
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildVoiceStates],
     partials: [Partials.GuildMember]
   });
-  const welcomeChannelId = process.env.WELCOME_CHANNEL_ID || "1578479364474150953";
+  // Aucun salon par défaut : évite d’envoyer les accueils dans un salon de tickets.
+  const welcomeChannelId = (process.env.WELCOME_CHANNEL_ID || "").trim();
   const panelChannelId = process.env.TICKET_PANEL_CHANNEL_ID || "1578486562771959841";
   const ticketCategoryId = process.env.TICKET_CATEGORY_ID;
   const staffRoleId = process.env.TICKET_STAFF_ROLE_ID;
@@ -49,7 +50,7 @@ function startDiscordBot(db, supabase) {
   if (!supabase) {
     console.error("Discord statistiques : Supabase non configuré, niveaux et activité vocale désactivés.");
   }
-  const welcomeText = [
+  const welcomeText = (process.env.WELCOME_MESSAGE || "").trim() || [
     "👋 **Hi {user}, and welcome to YEXIO!**",
     "",
     "We're happy to have you here! 🧡",
@@ -609,15 +610,25 @@ function startDiscordBot(db, supabase) {
   });
 
   client.on("guildMemberAdd", async member => {
-    if (!welcomeChannelId) return;
+    if (!welcomeChannelId) {
+      console.error("Discord accueil : WELCOME_CHANNEL_ID n'est pas configuré dans Render > Environment.");
+      return;
+    }
     try {
       const channel = await member.guild.channels.fetch(welcomeChannelId);
-      if (!channel || !channel.isTextBased()) return;
+      if (!channel || channel.guildId !== member.guild.id || !channel.isTextBased() || typeof channel.send !== "function") {
+        console.error("Discord accueil : le salon configuré est introuvable ou n'est pas un salon textuel de ce serveur.");
+        return;
+      }
       const message = welcomeText
         .replaceAll("{user}", "<@" + member.id + ">")
         .replaceAll("{server}", member.guild.name)
         .replaceAll("{count}", String(member.guild.memberCount));
-      await channel.send({ content: message });
+      await channel.send({
+        content: message,
+        allowedMentions: { users: [member.id] }
+      });
+      console.log("Discord accueil : message envoyé pour " + member.user.tag + " dans #" + channel.name + ".");
     } catch (error) {
       console.error("Discord accueil : impossible d'envoyer le message :", error.message);
     }
