@@ -1675,25 +1675,27 @@ catch(error){prompt("Copie ces donnees puis colle-les dans YEXIO :",json);}
       const sellerName = document.getElementById("cg-seller-name")?.value.trim() || "";
       if (!sellerName) { if (cgMessage) cgMessage.textContent = "Indique le nom du vendeur avant l’ajout."; document.getElementById("cg-seller-name")?.focus(); return; }
       cgImportButton.disabled = true;
-      let added = 0, failed = 0, noWeidian = 0;
-      if (cgMessage) cgMessage.textContent = "Enregistrement des articles et des données RepsAPI…";
+      let added = 0, failed = 0, missingWeidian = 0;
+      const importErrors = [];
+      if (cgMessage) cgMessage.textContent = "Enregistrement des articles dans le catalogue…";
       for (const item of selected) {
-        const weidianUrl = item.product_url || item.source_url || "";
-        if (!/^https:\/\/(?:www\.)?weidian\.com\//i.test(weidianUrl)) { failed++; noWeidian++; continue; }
+        const candidateUrl = item.product_url || item.source_url || "";
+        const hasWeidian = /^https:\/\/(?:www\.)?weidian\.com\//i.test(candidateUrl);
+        if (!hasWeidian) missingWeidian++;
         const info = item._yexio || {};
         try {
           await api("/api/products", {method:"POST",body:JSON.stringify({
-            title:item.title, category:item.category || "Autre", seller:sellerName, product_url:weidianUrl,
+            title:item.title, category:item.category || "Autre", seller:sellerName, product_url:hasWeidian ? candidateUrl : "",
             image:info.photos?.[0] || "", description:"", qc_images:info.photos || [], sizes:"", colors:"",
             price:info.price !== null && info.price !== undefined ? String(info.price) + (info.currency ? " " + info.currency : "") : "",
             weight_g:info.weight, weight_source:info.weight_source || ""
           })});
           added++;
-        } catch (error) { failed++; }
+        } catch (error) { failed++; importErrors.push(item.title + " : " + (error.message || "erreur inconnue")); }
       }
       let message = added + " article(s) ajouté(s) pour le vendeur « " + sellerName + " ».";
-      if (noWeidian) message += " " + noWeidian + " ignoré(s) : véritable lien Weidian introuvable.";
-      if (failed > noWeidian) message += " " + (failed - noWeidian) + " doublon(s) ou erreur(s).";
+      if (missingWeidian) message += " " + missingWeidian + " ajouté(s) sans lien Weidian : tu pourras renseigner le lien plus tard en modifiant l’article.";
+      if (failed) message += " " + failed + " échec(s) : " + importErrors.slice(0,3).join(" | ");
       if (cgMessage) cgMessage.textContent = message;
       cgImportButton.disabled = false;
       await loadProducts();
