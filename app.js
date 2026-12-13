@@ -1597,9 +1597,26 @@ for(const url of urls){
       if(price)break;
     }
   }
+  // Convertir les prix en yuan vers des euros (taux indicatif du 13/12/2026).
+  if(price&&currency==="¥"){price=Number((price*0.1385).toFixed(2));currency="€";}
   let weight=null;
-  const labelledWeight=body.match(/(?:poids|weight|重量)\s*[:：]?\s*(\d+(?:[.,]\d+)?)\s*(g|克|grams?|grammes?)(?:\b|$)/i);
-  if(labelledWeight)weight=number(labelledWeight[1]);
+  const parseWeight=(value,unit)=>{
+    const amount=number(value);
+    const u=String(unit||"").toLowerCase();
+    if(!amount)return null;
+    if(/kg|公斤|千克|kilograms?/.test(u))return Math.round(amount*1000);
+    if(/g|克|grams?|grammes?/.test(u))return Math.round(amount);
+    return null;
+  };
+  // Recherche des libellés de poids en français, anglais et chinois, en g ou kg.
+  const weightPatterns=[
+    /(?:poids|poids\s+du\s+produit|poids\s+net|weight|net\s+weight|gross\s+weight|重量|净重|毛重|产品重量|商品重量)\s*[:：=]?\s*(\d+(?:[.,]\d+)?)\s*(kg|公斤|千克|kilograms?|g|克|grams?|grammes?)/i,
+    /(?:重量|净重|毛重)\s*(\d+(?:[.,]\d+)?)\s*(kg|公斤|千克|g|克)/i
+  ];
+  for(const pattern of weightPatterns){
+    const match=(body+" "+html).match(pattern);
+    if(match){weight=parseWeight(match[1],match[2]);if(weight)break;}
+  }
   if(!weight){
     const products=structured.flatMap(root=>findStructured(root,obj=>{
       const type=Array.isArray(obj["@type"])?obj["@type"].join(" "):String(obj["@type"]||"");
@@ -1607,9 +1624,19 @@ for(const url of urls){
     }));
     for(const product of products){
       const w=product.weight;
-      const unit=String(w?.unitCode||w?.unitText||"").toUpperCase();
-      const val=number(typeof w==="object"?(w.value??w.amount):w);
-      if(val&&(/GRM|GRAM|\bG\b/.test(unit))){weight=val;break;}
+      const unit=String(w?.unitCode||w?.unitText||w?.unit||"").toUpperCase();
+      const raw=typeof w==="object"?(w.value??w.amount):w;
+      const val=parseWeight(raw,unit);
+      if(val){weight=val;break;}
+    }
+  }
+  // Dernier recours : éléments HTML explicitement associés au poids.
+  if(!weight){
+    const weightNode=doc.querySelector('[itemprop="weight"],[data-weight],[class*="weight" i],[id*="weight" i]');
+    if(weightNode){
+      const raw=weightNode.getAttribute("content")||weightNode.getAttribute("data-weight")||weightNode.textContent||"";
+      const match=String(raw).match(/(\d+(?:[.,]\d+)?)\s*(kg|公斤|千克|g|克)/i);
+      if(match)weight=parseWeight(match[1],match[2]);
     }
   }
   const imageUrl=value=>{
