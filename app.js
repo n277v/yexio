@@ -1444,8 +1444,22 @@ const Yexio = (() => {
     document.getElementById("cg-copy-bookmarklet")?.addEventListener("click", async () => {
       const code = String.raw`javascript:(async()=>{
 const links=[...document.querySelectorAll('a[href*="/fr/item/"]')];
-const urls=[...new Set(links.map(a=>a.href))].slice(0,100);
+const uniqueLinks=[...new Map(links.map(a=>[a.href,a])).values()].slice(0,100);
+const urls=uniqueLinks.map(a=>a.href);
 if(!urls.length){alert("Aucun article detecte sur cette page.");return;}
+const firstCardImage=anchor=>{
+  let parent=anchor;
+  for(let depth=0;depth<6&&parent;depth++,parent=parent.parentElement){
+    const imgs=[...parent.querySelectorAll("img")];
+    const img=imgs.find(el=>{
+      const src=el.currentSrc||el.src||el.dataset.src||el.dataset.original||el.getAttribute("data-lazy-src")||"";
+      return src&&/^https?:/i.test(src)&&!/(logo|avatar|icon|qc|quality)/i.test(src);
+    });
+    if(img)return img.currentSrc||img.src||img.dataset.src||img.dataset.original||img.getAttribute("data-lazy-src")||"";
+  }
+  return "";
+};
+const listingImages=new Map(uniqueLinks.map(a=>[a.href,firstCardImage(a)]));
 const items=[];
 const number=value=>{
   const match=String(value??"").replace(/\u00a0/g," ").match(/\d+(?:[.,]\d+)?/);
@@ -1535,7 +1549,10 @@ for(const url of urls){
     if(!value)return "";
     try{return new URL(value,url).href;}catch{return "";}
   };
-  const mainImage=imageUrl(doc.querySelector('meta[property="og:image"]')?.content)
+  // Image principale = première image de la carte sur la boutique ChinaGrails.
+  // Les photos QC restent séparées dans qc_images.
+  const mainImage=imageUrl(listingImages.get(url))
+    || imageUrl(doc.querySelector('meta[property="og:image"]')?.content)
     || imageUrl([...doc.querySelectorAll("img")].map(img=>img.currentSrc||img.src||img.dataset.src||img.dataset.original||img.getAttribute("data-lazy-src")).find(src=>src&&!/(logo|avatar|icon|qc|quality)/i.test(src))||"");
   const qc=[];
   const headings=[...doc.querySelectorAll("h1,h2,h3,h4,div,span")].filter(el=>/\bQC\b|质检|验货/i.test((el.textContent||"").trim())&&(el.textContent||"").trim().length<80);
