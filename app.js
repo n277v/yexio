@@ -1531,6 +1531,9 @@ for(const url of urls){
   const doc=new DOMParser().parseFromString(html,"text/html");
   const title=doc.querySelector("h1")?.textContent?.trim()||doc.querySelector('meta[property="og:title"]')?.content||"";
   const extractWeidian=()=>{
+    // Priorité à la méthode qui fonctionnait avant : lien Weidian présent dans un <a href>.
+    const anchorSource=[...doc.querySelectorAll("a[href]")].find(a=>/weidian\.com/i.test(a.href));
+    if(anchorSource)return anchorSource.href;
     const candidates=[];
     for(const el of doc.querySelectorAll("a[href],[data-href],[data-url],[href],[src]")){
       for(const attr of ["href","data-href","data-url","src"]){
