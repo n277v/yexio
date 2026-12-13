@@ -1618,15 +1618,20 @@ for(const url of urls){
     if(match){weight=parseWeight(match[1],match[2]);if(weight)break;}
   }
   if(!weight){
-    const products=structured.flatMap(root=>findStructured(root,obj=>{
-      const type=Array.isArray(obj["@type"])?obj["@type"].join(" "):String(obj["@type"]||"");
-      return /Product/i.test(type)&&obj.weight;
-    }));
+    // Certains catalogues stockent le poids dans des champs JSON différents de schema.org.
+    const products=structured.flatMap(root=>findStructured(root,obj=>
+      obj.weight!==undefined||obj.weight_g!==undefined||obj.weightG!==undefined||
+      obj.goods_weight!==undefined||obj.package_weight!==undefined||
+      obj.netWeight!==undefined||obj.weightKg!==undefined
+    ));
     for(const product of products){
-      const w=product.weight;
+      const rawWeight=product.weight_g??product.weightG??product.goods_weight??product.package_weight??product.netWeight??product.weightKg??product.weight;
+      const w=rawWeight;
       const unit=String(w?.unitCode||w?.unitText||w?.unit||"").toUpperCase();
-      const raw=typeof w==="object"?(w.value??w.amount):w;
-      const val=parseWeight(raw,unit);
+      const raw=typeof w==="object"?(w.value??w.amount??w.weight):w;
+      const val=product.weight_g!==undefined||product.weightG!==undefined||product.goods_weight!==undefined
+        ? number(raw)
+        : product.weightKg!==undefined ? parseWeight(raw,"kg") : parseWeight(raw,unit);
       if(val){weight=val;break;}
     }
   }
