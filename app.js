@@ -1531,6 +1531,12 @@ for(const url of urls){
       if(val&&(/GRM|GRAM|\bG\b/.test(unit))){weight=val;break;}
     }
   }
+  const imageUrl=value=>{
+    if(!value)return "";
+    try{return new URL(value,url).href;}catch{return "";}
+  };
+  const mainImage=imageUrl(doc.querySelector('meta[property="og:image"]')?.content)
+    || imageUrl([...doc.querySelectorAll("img")].map(img=>img.currentSrc||img.src||img.dataset.src||img.dataset.original||img.getAttribute("data-lazy-src")).find(src=>src&&!/(logo|avatar|icon|qc|quality)/i.test(src))||"");
   const qc=[];
   const headings=[...doc.querySelectorAll("h1,h2,h3,h4,div,span")].filter(el=>/\bQC\b|质检|验货/i.test((el.textContent||"").trim())&&(el.textContent||"").trim().length<80);
   for(const heading of headings.slice(0,5)){
@@ -1543,7 +1549,7 @@ for(const url of urls){
     }
   }
   const qcImages=[...new Set(qc)].filter(imageUrl=>!/(logo|avatar|icon)/i.test(imageUrl)).slice(0,40);
-  if(title)items.push({title,product_url:source?.href||"",source_url:source?.href||"",price,price_currency:currency,weight_g:weight,weight_source:weight?"ChinaGrails":"",qc_images:qcImages,category:"Autre"});
+  if(title)items.push({title,image:mainImage,product_url:source?.href||"",source_url:source?.href||"",price,price_currency:currency,weight_g:weight,weight_source:weight?"ChinaGrails":"",qc_images:qcImages,category:"Autre"});
  }catch(error){}
 }
 if(!items.length){alert("Aucun article lisible. Essaie d ouvrir la boutique et attends son chargement.");return;}
@@ -1592,9 +1598,12 @@ catch(error){prompt("Copie ces donnees puis colle-les dans YEXIO :",json);}
     };
 
     const showChinaGrailsItems = async items => {
-      chinaGrailsItems = Array.isArray(items) ? items.filter(item => item && item.title) : [];
+      const pastedItems = Array.isArray(items) ? items.filter(item => item && item.title) : [];
+      const hasWeidianLink = item => /^https:\/\/(?:www\.)?weidian\.com\//i.test(item.product_url || item.source_url || "");
+      const rejectedWithoutWeidian = pastedItems.filter(item => !hasWeidianLink(item)).length;
+      chinaGrailsItems = pastedItems.filter(hasWeidianLink);
       if (!chinaGrailsItems.length) {
-        if (cgMessage) cgMessage.textContent = "Aucun article exploitable trouvé. Vérifie les données copiées depuis ChinaGrails.";
+        if (cgMessage) cgMessage.textContent = "Aucun article ajouté : aucun lien Weidian valide trouvé dans les données copiées.";
         if (cgImportButton) cgImportButton.hidden = true;
         if (cgResults) cgResults.innerHTML = "";
         return;
@@ -1641,7 +1650,7 @@ catch(error){prompt("Copie ces donnees puis colle-les dans YEXIO :",json);}
         renderChinaGrailsItems();
         if (cgMessage) cgMessage.textContent = "Lecture… " + completed + "/" + chinaGrailsItems.length + " article(s).";
       }
-      if (cgMessage) cgMessage.textContent = chinaGrailsItems.length + " article(s) analysé(s). Coche ceux que tu veux ajouter.";
+      if (cgMessage) cgMessage.textContent = chinaGrailsItems.length + " article(s) avec lien Weidian valide analysé(s)." + (rejectedWithoutWeidian ? " " + rejectedWithoutWeidian + " article(s) ignoré(s) car sans lien Weidian." : "") + " Coche ceux que tu veux ajouter.";
       if (cgImportButton) cgImportButton.hidden = false;
     };
 
@@ -1684,9 +1693,10 @@ catch(error){prompt("Copie ces donnees puis colle-les dans YEXIO :",json);}
         if (!hasWeidian) missingWeidian++;
         const info = item._yexio || {};
         try {
+          if (!hasWeidian) { failed++; importErrors.push(item.title + " : lien Weidian manquant"); continue; }
           await api("/api/products", {method:"POST",body:JSON.stringify({
-            title:item.title, category:item.category || "Autre", seller:sellerName, product_url:hasWeidian ? candidateUrl : "",
-            image:info.photos?.[0] || "", description:"", qc_images:info.photos || [], sizes:"", colors:"",
+            title:item.title, category:item.category || "Autre", seller:sellerName, product_url:candidateUrl,
+            image:item.image || "", description:"", qc_images:info.photos || [], sizes:"", colors:"",
             price:info.price !== null && info.price !== undefined ? String(info.price) + (info.currency ? " " + info.currency : "") : "",
             weight_g:info.weight, weight_source:info.weight_source || ""
           })});
@@ -1694,7 +1704,7 @@ catch(error){prompt("Copie ces donnees puis colle-les dans YEXIO :",json);}
         } catch (error) { failed++; importErrors.push(item.title + " : " + (error.message || "erreur inconnue")); }
       }
       let message = added + " article(s) ajouté(s) pour le vendeur « " + sellerName + " ».";
-      if (missingWeidian) message += " " + missingWeidian + " ajouté(s) sans lien Weidian : tu pourras renseigner le lien plus tard en modifiant l’article.";
+      if (missingWeidian) message += " " + missingWeidian + " article(s) ignoré(s) : lien Weidian manquant.";
       if (failed) message += " " + failed + " échec(s) : " + importErrors.slice(0,3).join(" | ");
       if (cgMessage) cgMessage.textContent = message;
       cgImportButton.disabled = false;
