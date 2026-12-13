@@ -1530,7 +1530,39 @@ for(const url of urls){
   const html=await response.text();
   const doc=new DOMParser().parseFromString(html,"text/html");
   const title=doc.querySelector("h1")?.textContent?.trim()||doc.querySelector('meta[property="og:title"]')?.content||"";
-  const source=[...doc.querySelectorAll("a[href]")].find(a=>/weidian\.com/i.test(a.href));
+  const extractWeidian=()=>{
+    const candidates=[];
+    for(const el of doc.querySelectorAll("a[href],[data-href],[data-url],[href],[src]")){
+      for(const attr of ["href","data-href","data-url","src"]){
+        const value=el.getAttribute(attr);
+        if(value)candidates.push(value);
+      }
+    }
+    for(const script of doc.querySelectorAll("script"))if(script.textContent)candidates.push(script.textContent);
+    candidates.push(html,bodyTextFallback(doc));
+    const normalize=value=>String(value||"").replace(/\\\\\\//g,"/").replace(/&amp;/gi,"&").replace(/\\u0026/gi,"&").replace(/\\x26/gi,"&");
+    for(const raw of candidates){
+      const variants=[raw];
+      try{variants.push(decodeURIComponent(raw));}catch{}
+      for(const variant of variants){
+        const text=normalize(variant);
+        const matches=text.match(/(?:https?:)?\\?\\?\/\\?\\?\/(?:www\\?\\?\\.)?weidian\\?\\?\\.com\\?\\?\/[^\\s"'<>\\\\]+/ig)||[];
+        for(let value of matches){
+          value=value.replace(/^\\?\\?\//,"https://").replace(/\\\\\\//g,"/").replace(/&amp;/gi,"&").replace(/[),;]+$/,"");
+          try{
+            const parsed=new URL(value.startsWith("//")?"https:"+value:value);
+            if((parsed.hostname==="weidian.com"||parsed.hostname.endsWith(".weidian.com"))&&/^https?:$/.test(parsed.protocol)){
+              parsed.protocol="https:";
+              return parsed.href;
+            }
+          }catch{}
+        }
+      }
+    }
+    return "";
+  };
+  const bodyTextFallback=doc=>doc.body?.innerText||"";
+  const sourceUrl=extractWeidian();
   const body=doc.body?.innerText||"";
   let price=null,currency="";
   const metaAmount=doc.querySelector('meta[property="product:price:amount"],meta[itemprop="price"]')?.content;
@@ -1598,7 +1630,7 @@ for(const url of urls){
     }
   }
   const qcImages=[...new Set(qc)].filter(imageUrl=>!/(logo|avatar|icon)/i.test(imageUrl)).slice(0,40);
-  if(title)items.push({title,image:mainImage,product_url:source?.href||"",source_url:source?.href||"",price,price_currency:currency,weight_g:weight,weight_source:weight?"ChinaGrails":"",qc_images:qcImages,category:"Autre"});
+  if(title)items.push({title,image:mainImage,product_url:sourceUrl,source_url:sourceUrl,price,price_currency:currency,weight_g:weight,weight_source:weight?"ChinaGrails":"",qc_images:qcImages,category:"Autre"});
  }catch(error){}
 }
 if(!items.length){alert("Aucun article lisible. Essaie d ouvrir la boutique et attends son chargement.");return;}
