@@ -1441,6 +1441,38 @@ const Yexio = (() => {
     const cgImportButton = document.getElementById("cg-import-selected");
     const cgPasteButton = document.getElementById("cg-load-pasted");
     const cgPasteData = document.getElementById("cg-pasted-data");
+    // Accepte les anciens formats d'export et les liens Weidian directs ou encodés.
+    const getWeidianUrl = item => {
+      const values = [];
+      const collect = (value, depth = 0) => {
+        if (depth > 5 || value == null) return;
+        if (typeof value === "string") values.push(value);
+        else if (Array.isArray(value)) value.forEach(entry => collect(entry, depth + 1));
+        else if (typeof value === "object") {
+          for (const [key, entry] of Object.entries(value)) {
+            if (/weidian|product.?url|source.?url|link|href|url/i.test(key)) collect(entry, depth + 1);
+          }
+        }
+      };
+      collect(item);
+      for (const raw of values) {
+        const candidates = [raw];
+        try { candidates.push(decodeURIComponent(raw)); } catch {}
+        for (const candidate of candidates) {
+          const match = String(candidate).match(/https?:\\?\/\\?\/(?:www\\?\.)?weidian\\?\.com\\?\/[^\s"'<>\\]+/i);
+          const input = match ? match[0].replace(/\\\//g, "/").replace(/\\u0026/gi, "&") : candidate.trim();
+          try {
+            const parsed = new URL(input);
+            if ((parsed.protocol === "https:" || parsed.protocol === "http:") &&
+                (parsed.hostname === "weidian.com" || parsed.hostname.endsWith(".weidian.com"))) {
+              parsed.protocol = "https:";
+              return parsed.href;
+            }
+          } catch {}
+        }
+      }
+      return "";
+    };
     document.getElementById("cg-copy-bookmarklet")?.addEventListener("click", async () => {
       const code = String.raw`javascript:(async()=>{
 const links=[...document.querySelectorAll('a[href*="/fr/item/"]')];
@@ -1630,9 +1662,12 @@ catch(error){prompt("Copie ces donnees puis colle-les dans YEXIO :",json);}
 
     const showChinaGrailsItems = async items => {
       const pastedItems = Array.isArray(items) ? items.filter(item => item && item.title) : [];
-      const hasWeidianLink = item => /^https:\/\/(?:www\.)?weidian\.com\//i.test(item.product_url || item.source_url || "");
-      const rejectedWithoutWeidian = pastedItems.filter(item => !hasWeidianLink(item)).length;
-      chinaGrailsItems = pastedItems.filter(hasWeidianLink);
+      const rejectedWithoutWeidian = pastedItems.filter(item => !getWeidianUrl(item)).length;
+      chinaGrailsItems = pastedItems.filter(item => {
+        const link = getWeidianUrl(item);
+        if (link) item.product_url = link;
+        return Boolean(link);
+      });
       if (!chinaGrailsItems.length) {
         if (cgMessage) cgMessage.textContent = "Aucun article ajouté : aucun lien Weidian valide trouvé dans les données copiées.";
         if (cgImportButton) cgImportButton.hidden = true;
@@ -1666,11 +1701,11 @@ catch(error){prompt("Copie ces donnees puis colle-les dans YEXIO :",json);}
 
       let completed = 0;
       for (const item of chinaGrailsItems) {
-        const weidianUrl = item.product_url || item.source_url || "";
+        const weidianUrl = getWeidianUrl(item);
         const info = item._yexio;
         // Ne jamais remplacer un prix ou un poids absent par une estimation RepsAPI.
         // RepsAPI est utilisé uniquement pour compléter les photos QC manquantes.
-        if (!info.photos.length && /^https:\/\/(?:www\.)?weidian\.com\//i.test(weidianUrl)) {
+        if (!info.photos.length && weidianUrl) {
           try {
             const qcData = await api("/api/qc?url=" + encodeURIComponent(weidianUrl));
             info.photos = extractQcPhotoUrls(qcData);
@@ -1719,8 +1754,8 @@ catch(error){prompt("Copie ces donnees puis colle-les dans YEXIO :",json);}
       const importErrors = [];
       if (cgMessage) cgMessage.textContent = "Enregistrement des articles dans le catalogue…";
       for (const item of selected) {
-        const candidateUrl = item.product_url || item.source_url || "";
-        const hasWeidian = /^https:\/\/(?:www\.)?weidian\.com\//i.test(candidateUrl);
+        const candidateUrl = getWeidianUrl(item);
+        const hasWeidian = Boolean(candidateUrl);
         if (!hasWeidian) missingWeidian++;
         const info = item._yexio || {};
         try {
