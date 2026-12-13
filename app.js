@@ -1585,17 +1585,31 @@ catch(error){prompt("Copie ces donnees puis colle-les dans YEXIO :",json);}
           ? Math.round(Number(info.weight)) + " g"
           : (info.done ? "Poids indisponible" : "Recherche du poids…");
         const photos = Array.isArray(info.photos) ? info.photos : [];
+        const category = CATS.includes(item.category) ? item.category : "Autre";
         return `
-          <label class="cg-item">
-            <input type="checkbox" data-cg-index="${index}" checked>
-            <span><b>${esc(item.title)}</b>
-              <small>Prix : ${esc(price)} · Poids : ${esc(weight)}</small>
-              <small>${info.done ? (photos.length ? photos.length + " photo(s) QC trouvée(s)" : "Aucune photo QC trouvée") : "Recherche des photos QC…"}</small>
-              ${photos.length ? `<span class="cg-qc-thumbs">${photos.slice(0,4).map(url => `<img src="${esc(url)}" alt="Photo QC" loading="lazy" style="width:68px;height:68px;object-fit:cover;border-radius:8px;margin:5px 5px 0 0">`).join("")}</span>` : ""}
-            </span>
-          </label>`;
+          <div class="cg-item">
+            <label>
+              <input type="checkbox" data-cg-index="${index}" checked>
+              <b>${esc(item.title)}</b>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;margin:6px 0">
+              <small>Catégorie :</small>
+              <select data-cg-category="${index}" style="max-width:190px">
+                ${CATS.map(cat => `<option value="${esc(cat)}" ${cat === category ? "selected" : ""}>${esc(cat)}</option>`).join("")}
+              </select>
+            </label>
+            <small>Prix : ${esc(price)} · Poids : ${esc(weight)}</small>
+            <small>${info.done ? (photos.length ? photos.length + " photo(s) QC trouvée(s)" : "Aucune photo QC trouvée") : "Recherche des photos QC…"}</small>
+            ${photos.length ? `<span class="cg-qc-thumbs">${photos.slice(0,4).map(url => `<img src="${esc(url)}" alt="Photo QC" loading="lazy" style="width:68px;height:68px;object-fit:cover;border-radius:8px;margin:5px 5px 0 0">`).join("")}</span>` : ""}
+          </div>`;
       }).join("");
     };
+    cgResults?.addEventListener("change", event => {
+      const select = event.target.closest("[data-cg-category]");
+      if (!select) return;
+      const item = chinaGrailsItems[Number(select.dataset.cgCategory)];
+      if (item) item.category = select.value;
+    });
 
     const showChinaGrailsItems = async items => {
       const pastedItems = Array.isArray(items) ? items.filter(item => item && item.title) : [];
