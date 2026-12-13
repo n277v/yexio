@@ -58,7 +58,6 @@ function startDiscordBot(db, supabase) {
     "📜 **Read the rules:** <#1576270486092914858>",
     "🔎 **Find an article:** <#1576995118702002217>",
     "💬 **W2C & discussions:** <#1576994430366515251>",
-    "🌐 **Visit our website:** https://yexio.onrender.com/",
     "",
     "👥 **We're now a community of {count} members!**",
     "",
@@ -67,6 +66,40 @@ function startDiscordBot(db, supabase) {
 
   client.once("ready", async () => {
     console.log("Discord bot connecté :", client.user.tag);
+
+    // Salon vocal compteur : le bot le crée une seule fois puis actualise son nom.
+    const memberCountMarker = "yexio-member-count";
+    async function refreshMemberCountChannel(guild) {
+      try {
+        let countChannel = guild.channels.cache.find(channel =>
+          channel.type === ChannelType.GuildVoice && channel.topic === memberCountMarker
+        );
+        if (!countChannel) {
+          countChannel = await guild.channels.create({
+            name: "👥・Members: " + guild.memberCount,
+            type: ChannelType.GuildVoice,
+            topic: memberCountMarker,
+            permissionOverwrites: [{
+              id: guild.roles.everyone.id,
+              deny: [PermissionFlagsBits.Connect]
+            }],
+            reason: "Compteur automatique du nombre de membres YEXIO"
+          });
+          console.log("Discord membres : salon vocal compteur créé.");
+        } else {
+          const expectedName = "👥・Members: " + guild.memberCount;
+          if (countChannel.name !== expectedName) await countChannel.setName(expectedName);
+        }
+      } catch (error) {
+        console.error("Discord membres : actualisation du compteur impossible :", error.message);
+      }
+    }
+
+    for (const guild of client.guilds.cache.values()) {
+      await refreshMemberCountChannel(guild);
+    }
+    client.on("guildMemberAdd", member => refreshMemberCountChannel(member.guild));
+    client.on("guildMemberRemove", member => refreshMemberCountChannel(member.guild));
     // Classements YEXIO : messages, niveaux et activité vocale.
     const rankingChannelId = "1579090567995072543";
     const rankingMarker = "YEXIO_RANKING_BOARD_V2";
