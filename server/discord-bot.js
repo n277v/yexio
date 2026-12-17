@@ -50,7 +50,8 @@ function startDiscordBot(db, supabase) {
   if (!supabase) {
     console.error("Discord statistiques : Supabase non configuré, niveaux et activité vocale désactivés.");
   }
-  const welcomeText = (process.env.WELCOME_MESSAGE || "").trim() || [
+  // Message fixe : aucune ancienne variable Render ne peut réintroduire le lien du site.
+  const welcomeText = [
     "👋 **Hi {user}, and welcome to YEXIO!**",
     "",
     "We're happy to have you here! 🧡",
@@ -642,29 +643,38 @@ function startDiscordBot(db, supabase) {
     }
   });
 
+  // Listener installé dès le démarrage : chaque arrivée est traitée indépendamment du bloc ready.
   client.on("guildMemberAdd", async member => {
     if (!welcomeChannelId) {
-      console.error("Discord accueil : WELCOME_CHANNEL_ID n'est pas configuré dans Render > Environment.");
+      console.error("Discord accueil : WELCOME_CHANNEL_ID est vide. Configure l'ID du salon de bienvenue dans Render > Environment.");
       return;
     }
-    try {
-      const channel = await member.guild.channels.fetch(welcomeChannelId);
-      if (!channel || channel.guildId !== member.guild.id || !channel.isTextBased() || typeof channel.send !== "function") {
-        console.error("Discord accueil : le salon configuré est introuvable ou n'est pas un salon textuel de ce serveur.");
+
+    const message = welcomeText
+      .replaceAll("{user}", "<@" + member.id + ">")
+      .replaceAll("{server}", member.guild.name)
+      .replaceAll("{count}", String(member.guild.memberCount));
+
+    // Une courte nouvelle tentative absorbe les erreurs réseau/API temporaires de Discord.
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        const channel = await member.guild.channels.fetch(welcomeChannelId, { force: true });
+        if (!channel || channel.guildId !== member.guild.id || !channel.isTextBased() || typeof channel.send !== "function") {
+          console.error("Discord accueil : salon de bienvenue introuvable ou invalide. Vérifie WELCOME_CHANNEL_ID.");
+          return;
+        }
+        await channel.send({
+          content: message,
+          allowedMentions: { users: [member.id] }
+        });
+        console.log("Discord accueil : message envoyé pour " + member.user.tag + " dans #" + channel.name + ".");
         return;
+      } catch (error) {
+        console.error("Discord accueil : tentative " + attempt + "/3 échouée :", error.message);
+        if (attempt < 3) await new Promise(resolve => setTimeout(resolve, attempt * 1500));
       }
-      const message = welcomeText
-        .replaceAll("{user}", "<@" + member.id + ">")
-        .replaceAll("{server}", member.guild.name)
-        .replaceAll("{count}", String(member.guild.memberCount));
-      await channel.send({
-        content: message,
-        allowedMentions: { users: [member.id] }
-      });
-      console.log("Discord accueil : message envoyé pour " + member.user.tag + " dans #" + channel.name + ".");
-    } catch (error) {
-      console.error("Discord accueil : impossible d'envoyer le message :", error.message);
     }
+    console.error("Discord accueil : échec après 3 tentatives pour " + member.user.tag + ".");
   });
 
   client.on("interactionCreate", async interaction => {
