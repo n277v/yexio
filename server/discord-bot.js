@@ -160,8 +160,10 @@ function startDiscordBot(db, supabase) {
       });
     }
 
+    let rankingRefreshInFlight = false;
     async function refreshRankingBoard() {
-      if (!supabase || rankingAwaitingUserMessage) return;
+      if (!supabase || rankingAwaitingUserMessage || rankingRefreshInFlight) return;
+      rankingRefreshInFlight = true;
       try {
         const channel = await client.channels.fetch(rankingChannelId);
         if (!channel || !channel.isTextBased() || !channel.guild) {
@@ -220,6 +222,8 @@ function startDiscordBot(db, supabase) {
         }
       } catch (error) {
         console.error("Discord ranking : actualisation impossible :", error);
+      } finally {
+        rankingRefreshInFlight = false;
       }
     }
 
@@ -550,9 +554,15 @@ function startDiscordBot(db, supabase) {
   });
 
 
+  // Sérialise les messages d'un même membre pour éviter les compteurs perdus
+  // lorsque plusieurs messages arrivent presque simultanément.
+  const messageCountQueues = new Map();
   client.on("messageCreate", async message => {
     if (!supabase || !message.guild || message.author.bot || message.webhookId) return;
 
+    const queueKey = message.guild.id + ":" + message.author.id;
+    const previousTask = messageCountQueues.get(queueKey) || Promise.resolve();
+    const currentTask = previousTask.catch(() => {}).then(async () => {
     try {
       const { data: current, error: readError } = await supabase
         .from("discord_message_counts")
@@ -640,6 +650,15 @@ function startDiscordBot(db, supabase) {
       console.log("Discord niveaux : " + message.author.tag + " atteint le niveau " + level + " (" + count + " messages).");
     } catch (error) {
       console.error("Discord niveaux : erreur de comptage ou attribution :", error);
+    }
+    });
+    messageCountQueues.set(queueKey, currentTask);
+    try {
+      await currentTask;
+    } finally {
+      if (messageCountQueues.get(queueKey) === currentTask) {
+        messageCountQueues.delete(queueKey);
+      }
     }
   });
 
