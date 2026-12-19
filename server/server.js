@@ -310,15 +310,14 @@ function validCouponUrl(value) {
 
 function validWeidianUrl(value) {
   try {
-    const parsed = new URL(value);
-
-    return parsed.protocol === "https:" &&
-      /(^|\.)weidian\.com$/i.test(parsed.hostname);
+    const parsed = new URL(String(value || "").trim());
+    if (parsed.protocol !== "https:" || !/(^|\\.)weidian\\.com$/i.test(parsed.hostname)) return false;
+    const id = parsed.searchParams.get("itemID") || parsed.searchParams.get("id");
+    return Boolean(id && /^\\d{5,}$/.test(id) && !/[.…]/.test(id));
   } catch {
     return false;
   }
 }
-
 function normalizeProductUrl(value) {
   try {
     const url = new URL(String(value || "").trim());
