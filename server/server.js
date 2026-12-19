@@ -879,6 +879,68 @@ async function findSupabaseDuplicate(productUrl, exceptId = null) {
   ) || null;
 }
 
+// API privée utilisée uniquement par YEXIO Importer.
+app.post("/api/importer/products", async (req, res) => {
+  const configured = String(process.env.YEXIO_IMPORT_SECRET || "");
+  const supplied = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  if (!configured || !supplied || supplied.length !== configured.length ||
+      !crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(configured))) {
+    return res.status(401).json({ error: "Connexion importateur refusée." });
+  }
+
+  const items = Array.isArray(req.body?.items) ? req.body.items : [];
+  if (!items.length || items.length > 100) {
+    return res.status(400).json({ error: "Envoie entre 1 et 100 articles par lot." });
+  }
+
+  const results = [];
+  for (const raw of items) {
+    const b = productValues(raw || {});
+    if (!b.title || !categories.includes(b.category) || !validWeidianUrl(b.product_url)) {
+      results.push({ success: false, title: b.title || "", error: "Nom, catégorie ou lien Weidian invalide." });
+      continue;
+    }
+    try {
+      let id;
+      if (supabase) {
+        const duplicate = await findSupabaseDuplicate(b.product_url);
+        if (duplicate) {
+          results.push({ success: false, title: b.title, duplicate: true, error: "Lien déjà présent dans YEXIO." });
+          continue;
+        }
+        const { data, error } = await supabase.from("products")
+          .insert(supabaseProductValues(b)).select("id").single();
+        if (error) throw error;
+        id = Number(data.id);
+      } else {
+        const duplicate = findDuplicateProductUrl(b.product_url);
+        if (duplicate) {
+          results.push({ success: false, title: b.title, duplicate: true, error: "Lien déjà présent dans YEXIO." });
+          continue;
+        }
+        const info = db.prepare(`
+          INSERT INTO products(title,category,price,agent,seller,product_url,image,description,
+            sizes,colors,qc_images,weight_g,weight_source)
+          VALUES(@title,@category,@price,@agent,@seller,@product_url,@image,@description,
+            @sizes,@colors,@qc_images,@weight_g,@weight_source)
+        `).run(b);
+        id = Number(info.lastInsertRowid);
+      }
+      void notifyDiscordNewProduct(b, id);
+      results.push({ success: true, id, title: b.title });
+    } catch (error) {
+      console.error("Import externe échoué :", error);
+      results.push({ success: false, title: b.title, error: "Erreur d'enregistrement." });
+    }
+  }
+  res.json({
+    success: true,
+    imported: results.filter(x => x.success).length,
+    skipped: results.filter(x => !x.success).length,
+    results
+  });
+});
+
 app.post("/api/products", adminOnly, async (req, res) => {
   const b = productValues(req.body || {});
   if (!b.title || !categories.includes(b.category)) {
