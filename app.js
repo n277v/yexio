@@ -1541,19 +1541,19 @@ for(const url of urls){
     }
     for(const script of doc.querySelectorAll("script"))if(script.textContent)candidates.push(script.textContent);
     candidates.push(html,bodyTextFallback(doc));
-    const normalize=value=>String(value||"").replace(/\\\\\\//g,"/").replace(/&amp;/gi,"&").replace(/\\\\u0026/gi,"&").replace(/\\\\x26/gi,"&");
+    const normalize=value=>String(value||"").replaceAll("\\/", "/").replace(/&amp;/gi,"&").replaceAll("\\u0026","&").replaceAll("\\x26","&");
     for(const raw of candidates){
       const variants=[raw];
       try{variants.push(decodeURIComponent(raw));}catch{}
       for(const variant of variants){
-        const matches=normalize(variant).match(/(?:https?:)?\\/\\/(?:www\\.)?weidian\\.com\\/[^\\s"'<>\\\\]+/ig)||[];
+        const matches=normalize(variant).match(/(?:https?:)?\/\/(?:www\.)?weidian\.com\/[^\s"'<>\\]+/ig)||[];
         for(let value of matches){
-          value=value.replace(/^\\/\\//,"https://").replace(/\\\\\\//g,"/").replace(/&amp;/gi,"&").replace(/[),;]+$/,"");
+          value=value.replace(/^\/\//,"https://").replaceAll("\\/", "/").replace(/&amp;/gi,"&").replace(/[),;]+$/,"");
           try{
             const parsed=new URL(value);
-            if(!/^https?:$/.test(parsed.protocol)||!/(^|\\.)weidian\\.com$/i.test(parsed.hostname))continue;
+            if(!/^https?:$/.test(parsed.protocol)||!/(^|\.)weidian\.com$/i.test(parsed.hostname))continue;
             const id=parsed.searchParams.get("itemID")||parsed.searchParams.get("id");
-            if(!id||!/^\\d{5,}$/.test(id)||/[.…]/.test(id))continue;
+            if(!id||!/^\d{5,}$/.test(id)||/[.…]/.test(id))continue;
             parsed.protocol="https:";
             parsed.hash="";
             return parsed.href;
