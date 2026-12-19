@@ -1,0 +1,10 @@
+{
+  "name": "yexio-importer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Importateur indépendant de catalogues vers YEXIO",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": "22.x" },
+  "dependencies": { "express": "^4.21.2", "cheerio": "^1.0.0" }
+}
