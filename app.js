@@ -1441,11 +1441,11 @@ const Yexio = (() => {
     const cgImportButton = document.getElementById("cg-import-selected");
     const cgPasteButton = document.getElementById("cg-load-pasted");
     const cgPasteData = document.getElementById("cg-pasted-data");
-    // Accepte les anciens formats d'export et les liens Weidian directs ou encodés.
+    // N'accepte qu'une vraie fiche Weidian avec un identifiant numérique.
     const getWeidianUrl = item => {
       const values = [];
       const collect = (value, depth = 0) => {
-        if (depth > 5 || value == null) return;
+        if (depth > 6 || value == null) return;
         if (typeof value === "string") values.push(value);
         else if (Array.isArray(value)) value.forEach(entry => collect(entry, depth + 1));
         else if (typeof value === "object") {
@@ -1460,14 +1460,15 @@ const Yexio = (() => {
         try { candidates.push(decodeURIComponent(raw)); } catch {}
         for (const candidate of candidates) {
           const match = String(candidate).match(/https?:\\?\/\\?\/(?:www\\?\.)?weidian\\?\.com\\?\/[^\s"'<>\\]+/i);
-          const input = match ? match[0].replace(/\\\//g, "/").replace(/\\u0026/gi, "&") : candidate.trim();
+          const input = (match ? match[0] : candidate.trim()).replace(/\\\//g, "/").replace(/\\u0026/gi, "&");
           try {
             const parsed = new URL(input);
-            if ((parsed.protocol === "https:" || parsed.protocol === "http:") &&
-                (parsed.hostname === "weidian.com" || parsed.hostname.endsWith(".weidian.com"))) {
-              parsed.protocol = "https:";
-              return parsed.href;
-            }
+            if (!/^https?:$/.test(parsed.protocol) || !/(^|\.)weidian\.com$/i.test(parsed.hostname)) continue;
+            const id = parsed.searchParams.get("itemID") || parsed.searchParams.get("id");
+            if (!id || !/^\d{5,}$/.test(id) || /[.…]/.test(id)) continue;
+            parsed.protocol = "https:";
+            parsed.hash = "";
+            return parsed.href;
           } catch {}
         }
       }
@@ -1476,7 +1477,7 @@ const Yexio = (() => {
     document.getElementById("cg-copy-bookmarklet")?.addEventListener("click", async () => {
       const code = String.raw`javascript:(async()=>{
 const links=[...document.querySelectorAll('a[href*="/fr/item/"]')];
-const uniqueLinks=[...new Map(links.map(a=>[a.href,a])).values()].slice(0,100);
+const uniqueLinks=[...new Map(links.map(a=>[a.href,a])).values()].slice();
 const urls=uniqueLinks.map(a=>a.href);
 if(!urls.length){alert("Aucun article detecte sur cette page.");return;}
 const firstCardImage=anchor=>{
@@ -1531,9 +1532,6 @@ for(const url of urls){
   const doc=new DOMParser().parseFromString(html,"text/html");
   const title=doc.querySelector("h1")?.textContent?.trim()||doc.querySelector('meta[property="og:title"]')?.content||"";
   const extractWeidian=()=>{
-    // Priorité à la méthode qui fonctionnait avant : lien Weidian présent dans un <a href>.
-    const anchorSource=[...doc.querySelectorAll("a[href]")].find(a=>/weidian\.com/i.test(a.href));
-    if(anchorSource)return anchorSource.href;
     const candidates=[];
     for(const el of doc.querySelectorAll("a[href],[data-href],[data-url],[href],[src]")){
       for(const attr of ["href","data-href","data-url","src"]){
@@ -1543,21 +1541,22 @@ for(const url of urls){
     }
     for(const script of doc.querySelectorAll("script"))if(script.textContent)candidates.push(script.textContent);
     candidates.push(html,bodyTextFallback(doc));
-    const normalize=value=>String(value||"").replace(/\\\//g,"/").replace(/&amp;/gi,"&").replace(/\\u0026/gi,"&").replace(/\\x26/gi,"&");
+    const normalize=value=>String(value||"").replace(/\\\\\\//g,"/").replace(/&amp;/gi,"&").replace(/\\\\u0026/gi,"&").replace(/\\\\x26/gi,"&");
     for(const raw of candidates){
       const variants=[raw];
       try{variants.push(decodeURIComponent(raw));}catch{}
       for(const variant of variants){
-        const text=normalize(variant);
-        const matches=text.match(/(?:https?:)?\/\/(?:www\.)?weidian\.com\/[^\s"'<>\\]+/ig)||[];
+        const matches=normalize(variant).match(/(?:https?:)?\\/\\/(?:www\\.)?weidian\\.com\\/[^\\s"'<>\\\\]+/ig)||[];
         for(let value of matches){
-          value=value.replace(/^\/\//,"https://").replace(/\\\//g,"/").replace(/&amp;/gi,"&").replace(/[),;]+$/,"");
+          value=value.replace(/^\\/\\//,"https://").replace(/\\\\\\//g,"/").replace(/&amp;/gi,"&").replace(/[),;]+$/,"");
           try{
-            const parsed=new URL(value.startsWith("//")?"https:"+value:value);
-            if((parsed.hostname==="weidian.com"||parsed.hostname.endsWith(".weidian.com"))&&/^https?:$/.test(parsed.protocol)){
-              parsed.protocol="https:";
-              return parsed.href;
-            }
+            const parsed=new URL(value);
+            if(!/^https?:$/.test(parsed.protocol)||!/(^|\\.)weidian\\.com$/i.test(parsed.hostname))continue;
+            const id=parsed.searchParams.get("itemID")||parsed.searchParams.get("id");
+            if(!id||!/^\\d{5,}$/.test(id)||/[.…]/.test(id))continue;
+            parsed.protocol="https:";
+            parsed.hash="";
+            return parsed.href;
           }catch{}
         }
       }
@@ -1665,7 +1664,7 @@ for(const url of urls){
     }
   }
   const qcImages=[...new Set(qc)].filter(imageUrl=>!/(logo|avatar|icon)/i.test(imageUrl)).slice(0,40);
-  if(title)items.push({title,image:mainImage,product_url:sourceUrl,source_url:sourceUrl,price,price_currency:currency,weight_g:weight,weight_source:weight?"ChinaGrails":"",qc_images:qcImages,category:"Autre"});
+  if(title&&sourceUrl)items.push({title,image:mainImage,product_url:sourceUrl,source_url:sourceUrl,price,price_currency:currency,weight_g:weight,weight_source:weight?"ChinaGrails":"",qc_images:qcImages,category:"Autre"});
  }catch(error){}
 }
 if(!items.length){alert("Aucun article lisible. Essaie d ouvrir la boutique et attends son chargement.");return;}
